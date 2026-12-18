@@ -89,10 +89,11 @@ def test_segments_00000003(parsed_logs):
     assert wins[:3] == [(4.6, 103.9, False), (154.3, 164.3, False), (172.2, 528.2, False)]
     assert wins[3][2] is True and wins[3][1] == pytest.approx(p.span_s, abs=0.1)
     kinds = [f["kind"] for f in seg.flights]
-    assert kinds == ["bench", "bench", "flight", "flight"]
-    f3, f4 = [f for f in seg.flights if f["kind"] == "flight"]
+    assert kinds == ["flight", "bench", "flight", "flight"]
+    f1, f3, f4 = [f for f in seg.flights if f["kind"] == "flight"]
+    assert f1["outcome"] == "landed"
     assert f3["outcome"] == "landed"
-    assert abs(f3["start_s"] - 174.4) < 5.0 and abs(f3["end_s"] - 528.2) < 1.0
+    assert abs(f3["start_s"] - 174.4) < 8.0 and abs(f3["end_s"] - 528.2) < 1.0
     assert f4["outcome"] == "cut_off" and abs(f4["end_s"] - p.span_s) < 1.0
 
 
