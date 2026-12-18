@@ -35,7 +35,21 @@ def make_log(columns=None, events=None, params=None, **kw):
     return ParsedLog(**base)
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def corpus_dir():
     default = pathlib.Path(__file__).resolve().parents[2]
     return pathlib.Path(os.environ.get("FLIGHTLOG_CORPUS", default))
+
+
+@pytest.fixture(scope="session")
+def parsed_logs(corpus_dir):
+    from flightlog.core.parse import parse_log
+
+    cache = {}
+
+    def get(name):
+        if name not in cache:
+            cache[name] = parse_log(str(corpus_dir / name))
+        return cache[name]
+
+    return get

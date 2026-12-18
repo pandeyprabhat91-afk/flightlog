@@ -18,13 +18,23 @@ def interp(sec_out, sec_in, val_in) -> np.ndarray:
 
 def smooth(x, win_samples) -> np.ndarray:
     x = np.asarray(x, dtype=float)
-    if win_samples <= 1 or x.size == 0:
-        return x.copy()
+    if x.size == 0 or win_samples <= 1:
+        return np.asarray(x, dtype=float).copy()
     w = min(int(win_samples) | 1, x.size)
+    if w % 2 == 0:
+        w -= 1
+    if w <= 1:
+        return x.copy()
     half = w // 2
-    pad = np.pad(x, (half, half), mode="edge")
-    c = np.cumsum(np.insert(pad, 0, 0.0))
-    return (c[w:] - c[:-w]) / w
+    valid = np.isfinite(x)
+    pv = np.pad(np.where(valid, x, 0.0), (half, half), mode="edge")
+    pm = np.pad(valid.astype(float), (half, half), mode="edge")
+    cv = np.cumsum(np.insert(pv, 0, 0.0))
+    cm = np.cumsum(np.insert(pm, 0, 0.0))
+    sv = cv[w:] - cv[:-w]
+    sm = cm[w:] - cm[:-w]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(sm > 0, sv / np.where(sm > 0, sm, 1.0), np.nan)
 
 
 def runs_below(values, threshold) -> list[tuple[int, int]]:
