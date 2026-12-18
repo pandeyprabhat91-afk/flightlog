@@ -272,6 +272,9 @@ def segment(p: ParsedLog) -> Segments:
             outcome = "landed"
             end = s1
 
+        if outcome == "tip_over":
+            start = s0
+
         seg.airborne.append(
             {"start_s": start, "end_s": end, "flight": flight_n, "outcome": outcome}
         )
