@@ -51,7 +51,7 @@ def test_battery_metrics_on_synthetic_log():
             "BATT_LOW_VOLT": 45.0,
             "BATT_CRT_VOLT": 42.0,
             "BATT_MONITOR": 4,
-            "BATT_FS_VOLTSRC": 1,
+            "BATT_FS_VOLTSRC": 0,
         },
         span_s=20.0,
     )

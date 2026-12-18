@@ -152,11 +152,16 @@ def _gps_metrics(p: ParsedLog, seg: Segments, warnings: list[str]) -> dict:
         rec["lost_fix_runs"] = runs
         rec["lost_fix_s"] = float(sum(r["dur"] for r in runs))
 
-        # jumps vs EKF POS (valid fixes only)
+        # jumps vs EKF POS: primary uses valid fixes only; a secondary receiver any valid position
+        primary = i == instances[0]
+        if primary:
+            base = fixed
+        else:
+            base = np.isfinite(lat) & np.isfinite(lng) & (np.abs(lat) > 0.5) & (np.abs(lng) > 0.5)
         jumps = []
-        if fixed.any() and pos is not None:
-            gap = _gap_to_pos(sec[fixed], lat[fixed], lng[fixed])
-            sfix = sec[fixed]
+        if base.any() and pos is not None:
+            gap = _gap_to_pos(sec[base], lat[base], lng[base])
+            sfix = sec[base]
             big = np.isfinite(gap) & (gap > 100.0)
             for i0, i1 in _runs(big, sfix, max_gap=2.0):
                 seg_gap = gap[i0 : i1 + 1]
@@ -247,6 +252,14 @@ def compute_metrics(p: ParsedLog, seg: Segments) -> dict:
     warnings: list[str] = []
     air = [f for f in seg.flights if f["kind"] == "flight"]
     flight_wins = [(f["start_s"], f["end_s"]) for f in air] or [(0.0, p.span_s)]
+    stable_wins = []
+    for f in air:
+        e = f["end_s"]
+        if f["outcome"] in ("fell", "tip_over"):
+            e = max(f["start_s"], e - 60.0)
+        stable_wins.append((f["start_s"], e))
+    if not stable_wins:
+        stable_wins = flight_wins
     m: dict = {}
 
     # ---------- site & path ----------
@@ -285,7 +298,7 @@ def compute_metrics(p: ParsedLog, seg: Segments) -> dict:
     m["path"] = path_metrics
 
     # ---------- battery ----------
-    B: dict = {"pack_instance": None, "monitor": None, "fs_voltsrc": None}
+    B: dict = {"pack_instance": None, "monitor": None, "fs_voltsrc": None, "monitored": None}
     if p.has("BAT") and p.col("BAT", "Volt") is not None:
         bi = p.col("BAT", "Inst")
         inst = (
@@ -341,18 +354,24 @@ def compute_metrics(p: ParsedLog, seg: Segments) -> dict:
         else:
             B["voltR_plateau"] = None
 
+        fsv = B["fs_voltsrc"] or 0
+        use_rest = (
+            fsv == 1 and voltr is not None and np.isfinite(voltr).any() and np.nanmax(voltr) > 1.0
+        )
+        mon = voltr if use_rest else volt
+        B["monitored"] = "resting" if use_rest else "measured"
         low = p.params.get("BATT_LOW_VOLT")
         crt = p.params.get("BATT_CRT_VOLT")
         runs_low = []
         if low is not None and np.isfinite(low) and low > 0:
-            for i0, i1 in series.runs_below(volt, float(low)):
+            for i0, i1 in series.runs_below(mon, float(low)):
                 dur = float(bsec[i1] - bsec[i0])
                 if dur >= 0.5:
                     runs_low.append({"t0": float(bsec[i0]), "t1": float(bsec[i1]), "dur": dur})
         B["runs_below_low"] = runs_low
         runs_crt = []
         if crt is not None and np.isfinite(crt) and crt > 0:
-            for i0, i1 in series.runs_below(volt, float(crt)):
+            for i0, i1 in series.runs_below(mon, float(crt)):
                 dur = float(bsec[i1] - bsec[i0])
                 if dur >= 0.5:
                     runs_crt.append({"t0": float(bsec[i0]), "t1": float(bsec[i1]), "dur": dur})
@@ -463,6 +482,8 @@ def compute_metrics(p: ParsedLog, seg: Segments) -> dict:
         "clip_last": {},
         "clip_delta": {},
         "clip_at_impact": {},
+        "clip_pre_impact": {},
+        "max_flight_z": {},
     }
     if p.has("VIBE") and p.col("VIBE", "IMU") is not None:
         vsec = p.sec("VIBE")
@@ -500,6 +521,14 @@ def compute_metrics(p: ParsedLog, seg: Segments) -> dict:
                     if imp is not None:
                         after = mask & (vsec > imp) & np.isfinite(clip)
                         V["clip_at_impact"][key] = int(clip[after][-1]) if after.any() else None
+            if vz_all is not None:
+                fm = _in_windows(vsec[mask], stable_wins) & np.isfinite(vz_all[mask])
+                if imp is not None:
+                    fm &= ~((vsec[mask] >= imp - 1.5) & (vsec[mask] <= imp + 1.5))
+                V["max_flight_z"][key] = float(vz_all[mask][fm].max()) if fm.any() else None
+            if clip is not None and imp is not None:
+                pre = mask & (vsec < imp - 0.5) & np.isfinite(clip)
+                V["clip_pre_impact"][key] = int(clip[pre][-1]) if pre.any() else None
     m["vibe"] = V
 
     # ---------- attitude ----------
@@ -509,7 +538,7 @@ def compute_metrics(p: ParsedLog, seg: Segments) -> dict:
         roll = p.col("ATT", "Roll")
         pitch = p.col("ATT", "Pitch")
         yaw = p.col("ATT", "Yaw")
-        fm = _in_windows(asec, flight_wins) & np.isfinite(roll) & np.isfinite(pitch)
+        fm = _in_windows(asec, stable_wins) & np.isfinite(roll) & np.isfinite(pitch)
         if fm.any():
             A["flight"] = {
                 "roll_mean": float(np.nanmean(roll[fm])),
@@ -517,6 +546,7 @@ def compute_metrics(p: ParsedLog, seg: Segments) -> dict:
                 "roll_std": float(np.nanstd(roll[fm])),
                 "pitch_std": float(np.nanstd(pitch[fm])),
                 "yaw_mean": float(np.nanmean(yaw[fm])) if yaw is not None else None,
+                "yaw_std": float(np.nanstd(yaw[fm])) if yaw is not None else None,
                 "tilt_max": float(np.nanmax(np.hypot(roll[fm], pitch[fm]))),
             }
         if air:

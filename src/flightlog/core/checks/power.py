@@ -1,0 +1,355 @@
+from __future__ import annotations
+
+from . import Context, F
+
+G = "power"
+
+
+def voltage_range(ctx: Context):
+    b = ctx.m.get("battery", {})
+    if b.get("volt_min") is None:
+        return F(
+            "power.voltage_range",
+            G,
+            "Pack voltage range",
+            "UNKNOWN",
+            "No battery voltage logged",
+            ["BAT.Volt missing"],
+        )
+    low = ctx.param("BATT_LOW_VOLT")
+    crt = ctx.param("BATT_CRT_VOLT")
+    low = float(low) if low is not None and low > 0 else None
+    crt = float(crt) if crt is not None and crt > 0 else None
+    ev = [
+        f"Pack start {b['volt_start']:.1f} V, min {b['volt_min']:.1f} V, end {b['volt_end']:.1f} V"
+    ]
+    ev.append(
+        f"thresholds: low {low:.0f} V, critical {crt:.0f} V"
+        if low and crt
+        else f"thresholds: low {low}, critical {crt}"
+    )
+    if crt is not None and b["volt_min"] < crt:
+        return F(
+            "power.voltage_range",
+            G,
+            "Pack voltage range",
+            "FAIL",
+            f"Pack fell to {b['volt_min']:.1f} V, below the {crt:.0f} V critical threshold",
+            ev,
+        )
+    if low is not None and b["volt_min"] < low:
+        return F(
+            "power.voltage_range",
+            G,
+            "Pack voltage range",
+            "CAUTION",
+            f"Pack dipped to {b['volt_min']:.1f} V, below the {low:.0f} V low threshold",
+            ev,
+        )
+    return F(
+        "power.voltage_range",
+        G,
+        "Pack voltage range",
+        "PASS",
+        "Pack stayed above the configured thresholds",
+        ev,
+    )
+
+
+def failsafe_fired(ctx: Context):
+    b = ctx.m.get("battery", {})
+    low = ctx.param("BATT_LOW_VOLT")
+    crt = ctx.param("BATT_CRT_VOLT")
+    if b.get("volt_min") is None or (not low and not crt):
+        return F(
+            "power.failsafe_fired",
+            G,
+            "Battery failsafe fired",
+            "UNKNOWN",
+            "Thresholds or voltage not available",
+            ["BATT_LOW_VOLT / BATT_CRT_VOLT missing"],
+        )
+    timer = float(ctx.param("BATT_LOW_TIMER", 10.0) or 10.0)
+    runs_low = b.get("runs_below_low") or []
+    runs_crt = b.get("runs_below_crt") or []
+    qualifying = [r for r in runs_low if r["dur"] >= timer and ctx.in_flight(r["t1"])]
+    qualifying += [r for r in runs_crt if ctx.in_flight(r["t1"])]
+    fs = b.get("failsafe_events") or []
+    air_fs = [e for e in fs if e.get("phase") == "airborne"]
+    ev = [f"monitored source: {b.get('monitored')} voltage"]
+    if qualifying:
+        q = qualifying[0]
+        ev.append(
+            f"threshold qualified at t={q['t0']:.1f} s (run {q['dur']:.1f} s, timer {timer:.0f} s)"
+        )
+    if fs:
+        ev.append(
+            "failsafe events: "
+            + "; ".join(f"{e['t']:.1f} s {e['phase']} ({e['text'][:48]})" for e in fs[:4])
+        )
+    if qualifying and not air_fs:
+        return F(
+            "power.failsafe_fired",
+            G,
+            "Battery failsafe fired",
+            "FAIL",
+            "Pack crossed the threshold in flight but no battery failsafe fired",
+            ev,
+        )
+    if qualifying and air_fs:
+        return F(
+            "power.failsafe_fired",
+            G,
+            "Battery failsafe fired",
+            "PASS",
+            f"Battery failsafe fired at t={air_fs[0]['t']:.1f} s after "
+            f"{qualifying[0]['dur']:.1f} s below the threshold",
+            ev,
+        )
+    if fs:
+        return F(
+            "power.failsafe_fired",
+            G,
+            "Battery failsafe fired",
+            "PASS",
+            "No threshold crossing in flight; failsafe events occurred only outside flight",
+            ev,
+        )
+    return F(
+        "power.failsafe_fired",
+        G,
+        "Battery failsafe fired",
+        "PASS",
+        "Monitored pack voltage never crossed the threshold in flight; no failsafe was due",
+        ev,
+    )
+
+
+def current_sensor(ctx: Context):
+    b = ctx.m.get("battery", {})
+    if b.get("volt_min") is None:
+        return F(
+            "power.current_sensor",
+            G,
+            "Current sensor",
+            "UNKNOWN",
+            "Voltage/current not logged",
+            ["BAT missing"],
+        )
+    if b.get("monitor") == 3:
+        return F(
+            "power.current_sensor",
+            G,
+            "Current sensor",
+            "UNKNOWN",
+            "Voltage-only monitor (BATT_MONITOR=3): no current sensor fitted",
+            [f"BATT_MONITOR={b.get('monitor')}; Curr not logged, RemPct unknown"],
+        )
+    if not b.get("has_current"):
+        return F(
+            "power.current_sensor",
+            G,
+            "Current sensor",
+            "UNKNOWN",
+            "Current not logged",
+            ["BAT.Curr missing"],
+        )
+    sag = None
+    if b.get("volt_start") is not None:
+        low_v = (
+            b.get("volt_min_airborne") if b.get("volt_min_airborne") is not None else b["volt_min"]
+        )
+        sag = b["volt_start"] - low_v
+    ev = [
+        f"current mean {b['current_mean']:.2f} A, max {b['current_max']:.2f} A",
+        f"pack sag {sag:.1f} V" if sag is not None else "sag unknown",
+        f"consumed {b.get('mah') if b.get('mah') is not None else 'n/a'} mAh",
+    ]
+    if b["current_max"] < 0.5 and sag is not None and sag >= 5.0:
+        return F(
+            "power.current_sensor",
+            G,
+            "Current sensor",
+            "FAIL",
+            f"Current sensor reads ~0 A (max {b['current_max']:.2f} A) while the pack sagged "
+            f"{sag:.1f} V",
+            ev,
+        )
+    if b["current_max"] < 0.5:
+        return F(
+            "power.current_sensor",
+            G,
+            "Current sensor",
+            "CAUTION",
+            "Current reads near zero with almost no load",
+            ev,
+        )
+    return F(
+        "power.current_sensor",
+        G,
+        "Current sensor",
+        "PASS",
+        f"Current sensor working (peak {b['current_max']:.0f} A)",
+        ev,
+    )
+
+
+def sag_compensation(ctx: Context):
+    b = ctx.m.get("battery", {})
+    fsv = b.get("fs_voltsrc")
+    if fsv is None:
+        return F(
+            "power.sag_compensation",
+            G,
+            "Sag-compensated failsafe source",
+            "UNKNOWN",
+            "BATT_FS_VOLTSRC not set",
+            ["param missing"],
+        )
+    if fsv != 1:
+        return F(
+            "power.sag_compensation",
+            G,
+            "Sag-compensated failsafe source",
+            "PASS",
+            "Failsafe compares raw measured voltage (BATT_FS_VOLTSRC=0)",
+            ["BATT_FS_VOLTSRC=0"],
+        )
+    dead = not b.get("has_current") or (b.get("current_max") is not None and b["current_max"] < 0.5)
+    ev = ["BATT_FS_VOLTSRC=1 (sag-compensated = resting voltage estimate)"]
+    pl = b.get("voltR_plateau") or {}
+    if pl:
+        ev.append(
+            f"VoltR plateau {pl['value']:.2f} V for {pl['dur']:.0f} s "
+            f"(t={pl['t0']:.0f}-{pl['t1']:.0f} s)"
+        )
+    if b.get("volt_min_airborne") is not None:
+        ev.append(f"measured Volt fell to {b['volt_min_airborne']:.1f} V in flight")
+    if dead:
+        return F(
+            "power.sag_compensation",
+            G,
+            "Sag-compensated failsafe source",
+            "FAIL",
+            "Sag-compensated failsafe source with no working current reading: the resting "
+            "estimate goes stale and the failsafe sees a voltage that never falls",
+            ev,
+        )
+    return F(
+        "power.sag_compensation",
+        G,
+        "Sag-compensated failsafe source",
+        "PASS",
+        "Sag-compensated source with a working current sensor",
+        ev,
+    )
+
+
+def critical_action(ctx: Context):
+    act = ctx.p.params.get("BATT_FS_CRT_ACT")
+    if act is None:
+        return F(
+            "power.critical_action",
+            G,
+            "Critical battery action",
+            "UNKNOWN",
+            "BATT_FS_CRT_ACT not set",
+            ["param missing"],
+        )
+    ev = [f"BATT_FS_CRT_ACT={int(act)}"]
+    if int(act) == 0:
+        return F(
+            "power.critical_action",
+            G,
+            "Critical battery action",
+            "CAUTION",
+            "BATT_FS_CRT_ACT=0 (none): the critical battery failsafe only warns",
+            ev,
+        )
+    return F(
+        "power.critical_action",
+        G,
+        "Critical battery action",
+        "PASS",
+        f"Critical battery action configured (BATT_FS_CRT_ACT={int(act)})",
+        ev,
+    )
+
+
+def capacity_usage(ctx: Context):
+    b = ctx.m.get("battery", {})
+    if b.get("rem_pct_max") is None:
+        return F(
+            "power.capacity_usage",
+            G,
+            "Charge estimate",
+            "UNKNOWN",
+            "Charge estimate (RemPct) not available",
+            ["RemPct unknown"],
+        )
+    lo, hi = b["rem_pct_min"], b["rem_pct_max"]
+    low = ctx.param("BATT_LOW_VOLT")
+    sag = None
+    if b.get("volt_start") is not None and b.get("volt_min_airborne") is not None:
+        sag = b["volt_start"] - b["volt_min_airborne"]
+    ev = [
+        f"reported charge {lo:.0f}%..{hi:.0f}%",
+        f"pack sag {sag:.1f} V in flight" if sag is not None else "flight sag unknown",
+    ]
+    if lo == hi and hi >= 95 and sag is not None and sag >= 10:
+        return F(
+            "power.capacity_usage",
+            G,
+            "Charge estimate",
+            "FAIL",
+            f"Charge estimate stuck at {hi:.0f}% while the pack sagged {sag:.1f} V",
+            ev,
+        )
+    if low and b.get("volt_min") is not None and b["volt_min"] < low and hi >= 95:
+        return F(
+            "power.capacity_usage",
+            G,
+            "Charge estimate",
+            "CAUTION",
+            f"Reported charge {hi:.0f}% while pack fell below {low:.0f} V",
+            ev,
+        )
+    return F(
+        "power.capacity_usage",
+        G,
+        "Charge estimate",
+        "PASS",
+        f"Charge estimate tracked the pack ({lo:.0f}%..{hi:.0f}%)",
+        ev,
+    )
+
+
+def peak(ctx: Context):
+    b = ctx.m.get("battery", {})
+    if not b.get("has_current") or b.get("current_max") is None:
+        return F(
+            "power.peak", G, "Pack peak load", "UNKNOWN", "Current not logged", ["BAT.Curr missing"]
+        )
+    cmax = b["current_max"]
+    ev = [f"peak current {cmax:.0f} A"]
+    if cmax > 300:
+        return F(
+            "power.peak",
+            G,
+            "Pack peak load",
+            "CAUTION",
+            f"Unusually high peak current ({cmax:.0f} A)",
+            ev,
+        )
+    return F("power.peak", G, "Pack peak load", "PASS", f"Peak current {cmax:.0f} A", ev)
+
+
+CHECKS = [
+    voltage_range,
+    failsafe_fired,
+    current_sensor,
+    sag_compensation,
+    critical_action,
+    capacity_usage,
+    peak,
+]
