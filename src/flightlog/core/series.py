@@ -214,14 +214,41 @@ def vertical_speed(p: ParsedLog):
 def motor_channels(p: ParsedLog) -> list[str]:
     if not p.has("RCOU"):
         return []
+    cols = p.columns["RCOU"]
+    ordered = sorted(
+        (k for k in cols if k.startswith("C") and k[1:].isdigit()), key=lambda s: int(s[1:])
+    )
+    n_by_class = {
+        1: 4,
+        2: 6,
+        3: 8,
+        4: 8,
+        5: 6,
+        6: 6,
+        7: 3,
+        8: 1,
+        9: 2,
+        10: 2,
+        11: 6,
+        12: 12,
+        13: 6,
+        14: 8,
+        15: 10,
+    }
+    fc = p.params.get("FRAME_CLASS")
+    n = n_by_class.get(int(fc)) if fc is not None and np.isfinite(fc) else None
     out = []
-    for k in p.columns["RCOU"]:
-        if not (k.startswith("C") and k[1:].isdigit()):
+    for k in ordered:
+        v = cols[k]
+        if not (np.isfinite(v).any() and np.nanmax(v) > 1050.0):
             continue
-        v = p.col("RCOU", k)
-        if np.isfinite(v).any() and np.nanmax(v) > 1050.0:
+        if n is not None:
+            if len(out) >= n:
+                break
             out.append(k)
-    return sorted(out, key=lambda s: int(s[1:]))
+        elif float(np.mean(np.asarray(v) > 1050.0)) >= 0.02:
+            out.append(k)
+    return out
 
 
 def _pwm_bounds(p: ParsedLog):

@@ -43,13 +43,24 @@ def corpus_dir():
 
 @pytest.fixture(scope="session")
 def parsed_logs(corpus_dir):
+    import pickle
+
     from flightlog.core.parse import parse_log
 
+    cache_dir = pathlib.Path(__file__).resolve().parents[1] / ".pytest_cache" / "parsed"
+    cache_dir.mkdir(parents=True, exist_ok=True)
     cache = {}
 
     def get(name):
         if name not in cache:
-            cache[name] = parse_log(str(corpus_dir / name))
+            pk = cache_dir / (name.replace(" ", "_") + ".pkl")
+            if pk.exists():
+                with open(pk, "rb") as fh:
+                    cache[name] = pickle.load(fh)
+            else:
+                cache[name] = parse_log(str(corpus_dir / name))
+                with open(pk, "wb") as fh:
+                    pickle.dump(cache[name], fh, protocol=pickle.HIGHEST_PROTOCOL)
         return cache[name]
 
     return get

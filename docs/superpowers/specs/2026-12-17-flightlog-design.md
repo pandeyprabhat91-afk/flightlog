@@ -543,7 +543,7 @@ Rules:
   XKF1.VD/GPS VZ; max/cruise/fall speed; cruise speed = median speed in the cruise segment
   (or airborne & >2 m/s).
 - **Battery** (primary instance): `Volt` measured start/min/end; `VoltR` resting estimate
-  with longest constant plateau + value + duration; current mean/max; mAh = `CurrTot` delta;
+  with longest constant plateau + value + duration; current mean/max; mAh = `CurrTot` max (counter total since boot);
   peak power = V×A; low-timer runs below `BATT_LOW_VOLT` (contiguous seconds, compared with
   `BATT_LOW_TIMER`); thresholds `BATT_LOW_VOLT`, `BATT_CRT_VOLT`, `BATT_FS_VOLTSRC`,
   `BATT_FS_LOW_ACT`, `BATT_FS_CRT_ACT`, `BATT_CAPACITY`, `BATT_MONITOR`; failsafe events

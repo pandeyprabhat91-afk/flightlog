@@ -170,6 +170,10 @@ def _derive_utc(columns: dict, span: float):
         st, ns = gps.get("Status"), gps.get("NSats")
         gw, gm = gps.get("GWk"), gps.get("GMS")
         ok = np.isfinite(gps["sec"])
+        ginst = gps.get("I")
+        if ginst is not None and np.isfinite(ginst).any():
+            primary = 0 if (ginst == 0).any() else float(np.nanmin(ginst))
+            ok &= ginst == primary
         if gw is not None:
             ok &= np.isfinite(gw) & (gw > 2000)
         if gm is not None:
