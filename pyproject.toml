@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flightlog"
+version = "0.1.0"
+description = "Forensic ArduPilot DataFlash flight-log analyser"
+requires-python = ">=3.11"
+dependencies = ["pymavlink>=2.4.40", "numpy>=1.26"]
+
+[project.optional-dependencies]
+pdf = ["reportlab>=4.0", "matplotlib>=3.8"]
+dev = ["pytest>=8", "ruff>=0.5", "pypdf>=4"]
+
+[project.scripts]
+flightlog = "flightlog.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: analyses the real logs in ../ (FLIGHTLOG_CORPUS)"]
+addopts = "-m 'not slow'"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
