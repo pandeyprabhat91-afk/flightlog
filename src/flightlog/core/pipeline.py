@@ -33,7 +33,6 @@ def analyse_file(path: str, progress=None) -> dict:
     series = downsample.build_series(p, seg)
     score = verdict.scorecard(findings)
     fixes = verdict.make_fixes(findings)
-    hl = verdict.headline(findings, score, seg.flights)
 
     flights_w = [(f["start_s"], f["end_s"], f["n"]) for f in seg.flights if f["kind"] == "flight"]
     events = []
@@ -76,6 +75,8 @@ def analyse_file(path: str, progress=None) -> dict:
             m = (agl[0] >= f["start_s"]) & (agl[0] <= f["end_s"])
             d["peak_agl_m"] = round(float(np.nanmax(agl[1][m])), 1) if m.any() else None
         fv.append(d)
+
+    hl = verdict.headline(findings, score, fv, mres["metrics"])
 
     params_clean = {
         k: float(v) for k, v in p.params.items() if isinstance(v, (int, float)) and math.isfinite(v)

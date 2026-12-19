@@ -11,7 +11,7 @@ def _run(p):
     m = mt.compute_metrics(p, seg)["metrics"]
     fs = run_checks(p, seg, m)
     sc = vd.scorecard(fs)
-    return seg, m, fs, sc, vd.make_fixes(fs), vd.headline(fs, sc, seg.flights)
+    return seg, m, fs, sc, vd.make_fixes(fs), vd.headline(fs, sc, seg.flights, m)
 
 
 def _by_id(fs):
@@ -26,6 +26,7 @@ def test_golden_00000001(parsed_logs):
     seg, m, fs, sc, fixes, hl = _run(parsed_logs("00000001.BIN"))
     d = _by_id(fs)
     assert hl["verdict"] == "FAIL"
+    assert "fell" in hl["title"] and "battery safety net" in hl["title"]
     status = {s["group"]: s["status"] for s in sc}
     assert status["power"] == "FAIL" and status["flight"] == "FAIL" and status["attitude"] == "FAIL"
     assert d["power.sag_compensation"][0].status == "FAIL"
@@ -86,6 +87,7 @@ def test_golden_2026_11_07_log3(parsed_logs):
     seg, m, fs, sc, fixes, hl = _run(parsed_logs("2026-11-07 15-09-51.bin"))
     d = _by_id(fs)
     assert hl["verdict"] == "FAIL"
+    assert "Tipped over" in hl["title"]
     assert d["attitude.ending"][0].status == "FAIL"
     assert d["vibration.clipping"][0].status == "FAIL"
     assert d["rc.link_quality_logged"][0].status == "UNKNOWN"
