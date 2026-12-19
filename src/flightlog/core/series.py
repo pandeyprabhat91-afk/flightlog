@@ -107,14 +107,21 @@ def baro_amsl(p: ParsedLog):
 
 
 def baro_ground_amsl(p: ParsedLog) -> float | None:
+    """Ground AMSL = median of the pre-takeoff samples when they agree with the low-water
+    mark; for logs that start airborne fall back to the 10th percentile of the whole log."""
     b = baro_amsl(p)
     if b is None:
         return None
     sec, alt = b
+    if not np.isfinite(alt).any():
+        return None
+    low = float(np.nanpercentile(alt, 10))
     m = sec <= 5.0
     if m.sum() >= 3:
-        return float(np.nanmedian(alt[m]))
-    return float(np.nanpercentile(alt, 10))
+        early = float(np.nanmedian(alt[m]))
+        if early <= low + 20.0:
+            return early
+    return low
 
 
 def baro_agl(p: ParsedLog):

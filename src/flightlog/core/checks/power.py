@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .. import thresholds as T
 from . import Context, F
 
 G = "power"
@@ -69,7 +70,7 @@ def failsafe_fired(ctx: Context):
             "Thresholds or voltage not available",
             ["BATT_LOW_VOLT / BATT_CRT_VOLT missing"],
         )
-    timer = float(ctx.param("BATT_LOW_TIMER", 10.0) or 10.0)
+    timer = float(ctx.param("BATT_LOW_TIMER", T.LOW_TIMER_DEFAULT_S) or T.LOW_TIMER_DEFAULT_S)
     runs_low = b.get("runs_below_low") or []
     runs_crt = b.get("runs_below_crt") or []
     air = [(f["start_s"], f["end_s"]) for f in ctx.flights]
@@ -203,7 +204,7 @@ def current_sensor(ctx: Context):
         f"pack sag {sag:.1f} V" if sag is not None else "sag unknown",
         f"consumed {b.get('mah') if b.get('mah') is not None else 'n/a'} mAh",
     ]
-    if b["current_max"] < 0.5 and sag is not None and sag >= 5.0:
+    if b["current_max"] < T.CURRENT_DEAD_A and sag is not None and sag >= T.SAG_MIN_V:
         return F(
             "power.current_sensor",
             G,
@@ -213,7 +214,7 @@ def current_sensor(ctx: Context):
             f"{sag:.1f} V",
             ev,
         )
-    if b["current_max"] < 0.5:
+    if b["current_max"] < T.CURRENT_DEAD_A:
         return F(
             "power.current_sensor",
             G,
@@ -253,7 +254,9 @@ def sag_compensation(ctx: Context):
             "Failsafe compares raw measured voltage (BATT_FS_VOLTSRC=0)",
             ["BATT_FS_VOLTSRC=0"],
         )
-    dead = not b.get("has_current") or (b.get("current_max") is not None and b["current_max"] < 0.5)
+    dead = not b.get("has_current") or (
+        b.get("current_max") is not None and b["current_max"] < T.CURRENT_DEAD_A
+    )
     ev = ["BATT_FS_VOLTSRC=1 (sag-compensated = resting voltage estimate)"]
     pl = b.get("voltR_plateau") or {}
     if pl:
@@ -334,7 +337,7 @@ def capacity_usage(ctx: Context):
         f"reported charge {lo:.0f}%..{hi:.0f}%",
         f"pack sag {sag:.1f} V in flight" if sag is not None else "flight sag unknown",
     ]
-    if lo == hi and hi >= 95 and sag is not None and sag >= 10:
+    if lo == hi and hi >= T.CAPACITY_STUCK_PCT and sag is not None and sag >= T.CAPACITY_SAG_V:
         return F(
             "power.capacity_usage",
             G,
@@ -343,7 +346,7 @@ def capacity_usage(ctx: Context):
             f"Charge estimate stuck at {hi:.0f}% while the pack sagged {sag:.1f} V",
             ev,
         )
-    if low and b.get("volt_min") is not None and b["volt_min"] < low and hi >= 95:
+    if low and b.get("volt_min") is not None and b["volt_min"] < low and hi >= T.CAPACITY_STUCK_PCT:
         return F(
             "power.capacity_usage",
             G,
@@ -370,7 +373,7 @@ def peak(ctx: Context):
         )
     cmax = b["current_max"]
     ev = [f"peak current {cmax:.0f} A"]
-    if cmax > 300:
+    if cmax > T.PEAK_CURRENT_A:
         return F(
             "power.peak",
             G,

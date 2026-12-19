@@ -97,8 +97,10 @@
 
   const state = {
     history: [], analysis: null, activeSection: "overview", onlyProblems: false,
-    observer: null, pendingSection: null, eventsState: { filter: "all", q: "", expanded: false },
+    observer: null, pendingSection: null,
+    eventsState: { filter: "all", q: "", expanded: false, allRendered: false },
     checksFilter: "all", searchSel: -1, searchResults: [],
+    chartRange: "flights", evTotal: 0, evUtcBase: null, spyLockUntil: 0, spyScrolling: false,
   };
 
   /* ---------------- analysis helpers ---------------- */
@@ -176,16 +178,38 @@
     fileEl.textContent = `${a.file.name} · ${fw} · ${(a.identity || {}).frame || ""}`;
     fileEl.title = a.file.name;
     act.innerHTML = `
+      <button class="btn toggle ${state.chartRange === "flights" ? "active" : ""}" id="btn-range" aria-pressed="${state.chartRange === "flights"}" title="Charts: flight data only vs the whole log">Charts: ${state.chartRange === "flights" ? "flights" : "whole log"}</button>
       <button class="btn toggle ${state.onlyProblems ? "active" : ""}" id="btn-only" aria-pressed="${state.onlyProblems}" title="Hide PASS and UNKNOWN checks">Only problems</button>
+      <button class="btn btn-soft" id="btn-pdf">Export PDF</button>
       <button class="btn" id="btn-json">${IC.download} JSON</button>
       <button class="btn btn-brand" id="btn-new">Analyse another</button>`;
+    $("#btn-range").onclick = () => {
+      state.chartRange = state.chartRange === "flights" ? "all" : "flights";
+      try { localStorage.setItem("fl_chart_range", state.chartRange); } catch (e) { /* ignore */ }
+      renderTopbar();
+      if (state.analysis) drawCharts(state.analysis);
+    };
     $("#btn-only").onclick = () => {
       state.onlyProblems = !state.onlyProblems;
+      try { localStorage.setItem("fl_only_problems", state.onlyProblems ? "1" : "0"); } catch (e) { /* ignore */ }
       document.body.classList.toggle("only-problems", state.onlyProblems);
       renderTopbar();
     };
+    $("#btn-pdf").onclick = downloadPdf;
     $("#btn-json").onclick = downloadJson;
     $("#btn-new").onclick = goHome;
+  }
+
+  function downloadPdf() {
+    const a = state.analysis;
+    if (!a || !a.id) return;
+    const link = document.createElement("a");
+    link.href = "/api/analysis/" + encodeURIComponent(a.id) + "/pdf";
+    link.download = "";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    toast("Building PDF report…");
   }
 
   function downloadJson() {
@@ -219,7 +243,8 @@
         let badge = "";
         if (s.id === "fixes" && fixCount) badge = `<span class="rcount">${fixCount}</span>`;
         if (s.id === "allchecks" && failCount) badge = `<span class="rcount bad">${failCount}</span>`;
-        html += `<button class="rail-btn ${state.activeSection === s.id ? "active" : ""}" data-sec="${s.id}">
+        const cur = state.activeSection === s.id ? ' aria-current="true"' : "";
+        html += `<button class="rail-btn ${state.activeSection === s.id ? "active" : ""}" data-sec="${s.id}"${cur}>
           <span class="ric">${IC[s.icon] || ""}</span><span class="rlbl">${esc(s.label)}</span>${dot}${badge}</button>`;
       }
     }
@@ -229,7 +254,11 @@
   }
 
   function railSetActive(id) {
-    $$(".rail-btn", $("#rail")).forEach((b) => b.classList.toggle("active", b.getAttribute("data-sec") === id));
+    $$(".rail-btn", $("#rail")).forEach((b) => {
+      const on = b.getAttribute("data-sec") === id;
+      b.classList.toggle("active", on);
+      if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    });
   }
 
   /* ---------------- routing ---------------- */
@@ -245,15 +274,24 @@
     if (!a) return;
     state.activeSection = id;
     railSetActive(id);
-    if (fromUser !== false) history.replaceState(null, "", hashFor(a.id, id));
+    if (fromUser !== false) {
+      history.replaceState(null, "", hashFor(a.id, id));
+      state.spyLockUntil = Date.now() + 250;
+    }
     const el = document.getElementById("sec-" + id);
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function jumpToSection(el) {
+    const root = document.documentElement;
+    const prev = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    el.scrollIntoView({ block: "start" });
+    root.style.scrollBehavior = prev;
   }
   function goHome() {
     if (state.observer) { state.observer.disconnect(); state.observer = null; }
     state.analysis = null;
-    state.onlyProblems = false;
-    document.body.classList.remove("only-problems");
     history.replaceState(null, "", location.pathname + location.search);
     closeSearch();
     renderHome();
@@ -270,7 +308,7 @@
         state.analysis = a;
         state.activeSection = section || "overview";
         state.pendingSection = section || null;
-        state.eventsState = { filter: "all", q: "", expanded: false };
+        state.eventsState = { filter: "all", q: "", expanded: false, allRendered: false };
         state.checksFilter = "all";
         history.replaceState(null, "", hashFor(id, section || "overview"));
         renderAnalysis();
@@ -353,15 +391,17 @@
       return;
     }
     grid.innerHTML = h.map((e) => `
-      <div class="recent-card" data-id="${esc(e.id)}" tabindex="0" role="button" aria-label="Open ${esc(e.name)}">
-        <div class="rc-top">${chip(e.verdict)}<button class="rc-del" data-del="${esc(e.id)}" title="Remove from history" aria-label="Remove ${esc(e.name)}">✕</button></div>
-        <div class="rc-name">${esc(e.name)}</div>
-        <div class="rc-head">${esc(e.headline || "")}</div>
-        <div class="rc-meta"><span>${fmtBytes(e.size)}</span><span>${esc((e.analysed_at || "").replace("T", " ").slice(0, 16))}</span></div>
+      <div class="recent-card">
+        <button class="rc-open" data-id="${esc(e.id)}" aria-label="Open ${esc(e.name)}">
+          <span class="rc-top">${chip(e.verdict)}</span>
+          <span class="rc-name">${esc(e.name)}</span>
+          <span class="rc-head">${esc(e.headline || "")}</span>
+          <span class="rc-meta"><span>${fmtBytes(e.size)}</span><span>${esc((e.analysed_at || "").replace("T", " ").slice(0, 16))}</span></span>
+        </button>
+        <button class="rc-del" data-del="${esc(e.id)}" title="Remove from history" aria-label="Remove ${esc(e.name)}">✕</button>
       </div>`).join("");
-    $$(".recent-card", grid).forEach((card) => {
+    $$(".rc-open", grid).forEach((card) => {
       card.onclick = () => openAnalysis(card.getAttribute("data-id"));
-      card.onkeydown = (e) => { if (e.key === "Enter") openAnalysis(card.getAttribute("data-id")); };
     });
     $$(".rc-del", grid).forEach((btn) => {
       btn.onclick = async (e) => {
@@ -482,27 +522,38 @@
       state.pendingSection = null;
       state.activeSection = sec;
       railSetActive(sec);
-      const el = document.getElementById("sec-" + sec);
-      if (el) requestAnimationFrame(() => el.scrollIntoView({ block: "start" }));
+      state.spyLockUntil = Date.now() + 250;
+      jumpToSection(document.getElementById("sec-" + sec));
     } else {
-      window.scrollTo(0, 0);
+      jumpToSection(document.body);
+    }
+  }
+
+  function spySync() {
+    if (!state.analysis) return;
+    const last = SECTIONS[SECTIONS.length - 1];
+    let cur = SECTIONS[0].id;
+    const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+    if (atBottom) {
+      cur = last.id;
+    } else {
+      for (const s of SECTIONS) {
+        const el = document.getElementById("sec-" + s.id);
+        if (el && el.getBoundingClientRect().top <= 130) cur = s.id;
+      }
+    }
+    if (cur !== state.activeSection) {
+      state.activeSection = cur;
+      railSetActive(cur);
+      history.replaceState(null, "", hashFor(state.analysis.id, cur));
     }
   }
 
   function setupSpy() {
     if (state.observer) state.observer.disconnect();
-    const inView = new Set();
-    const obs = new IntersectionObserver((entries) => {
-      for (const en of entries) {
-        const id = en.target.id.replace(/^sec-/, "");
-        if (en.isIntersecting) inView.add(id); else inView.delete(id);
-      }
-      const first = SECTIONS.find((s) => inView.has(s.id));
-      if (first && first.id !== state.activeSection) {
-        state.activeSection = first.id;
-        railSetActive(first.id);
-        if (state.analysis) history.replaceState(null, "", hashFor(state.analysis.id, first.id));
-      }
+    const obs = new IntersectionObserver(() => {
+      if (state.spyScrolling || Date.now() < state.spyLockUntil) return;
+      spySync();
     }, { rootMargin: "-70px 0px -55% 0px", threshold: 0 });
     SECTIONS.forEach((s) => { const el = document.getElementById("sec-" + s.id); if (el) obs.observe(el); });
     state.observer = obs;
@@ -885,12 +936,23 @@
     return false;
   }
 
+  function eventRow(e, base) {
+    const kindLabel = { mode: "MODE", ev: "EV", err: "ERR", msg: "MSG", arm: "ARM", ver: "VER" };
+    const utc = base ? new Date(base.getTime() + e.t * 1000).toISOString().slice(11, 19) : "—";
+    return `<tr data-kind="${esc(e.kind)}" data-hl="${isHighlight(e) ? "1" : "0"}" data-text="${esc(String(e.text || "").toLowerCase())}">
+      <td class="mono">${fmtT(e.t)}</td><td class="mono muted">${utc}</td>
+      <td><span class="evkind k-${esc(e.kind)}">${kindLabel[e.kind] || esc(String(e.kind).toUpperCase())}</span></td>
+      <td class="ev-text sev-${esc(e.severity)}">${esc(e.text)}</td></tr>`;
+  }
+
   function eventsHtml(a) {
     const evs = a.events || [];
-    const kindLabel = { mode: "MODE", ev: "EV", err: "ERR", msg: "MSG", arm: "ARM", ver: "VER" };
-    const rows = evs.map((e) => `<tr data-kind="${esc(e.kind)}" data-hl="${isHighlight(e) ? "1" : "0"}" data-text="${esc(String(e.text || "").toLowerCase())}">
-      <td class="mono">${fmtT(e.t)}</td><td><span class="evkind k-${esc(e.kind)}">${kindLabel[e.kind] || esc(String(e.kind).toUpperCase())}</span></td>
-      <td class="ev-text sev-${esc(e.severity)}">${esc(e.text)}</td></tr>`).join("");
+    const base = a.identity && a.identity.utc_start ? new Date(a.identity.utc_start) : null;
+    state.evUtcBase = base;
+    state.evTotal = evs.length;
+    state.eventsState.allRendered = false;
+    const hlRows = evs.filter(isHighlight).map((e) => eventRow(e, base)).join("");
+    const body = hlRows || (evs.length ? "" : `<tr><td colspan="4" class="empty">No events logged.</td></tr>`);
     return `${secOpen("events", "Events", `every decoded MODE, EV, ERR and MSG record — ${evs.length} in this log`, "")}
       <div class="events-tools">
         <div class="esearch"><input id="ev-search" type="search" placeholder="Search events…" aria-label="Search events" value="${esc(state.eventsState.q)}"></div>
@@ -903,8 +965,8 @@
         </div>
         <span class="ev-count muted small" id="ev-count"></span>
       </div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Time</th><th>Kind</th><th>Event</th></tr></thead>
-        <tbody id="ev-body">${rows || `<tr><td colspan="3" class="empty">No events logged.</td></tr>`}</tbody></table></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Elapsed</th><th>UTC</th><th>Kind</th><th>Event</th></tr></thead>
+        <tbody id="ev-body">${body}</tbody></table></div>
       <div class="ev-more"><button class="btn btn-line" id="ev-toggle"></button></div>
     </section>`;
   }
@@ -912,14 +974,23 @@
   function applyEvents() {
     const body = $("#ev-body");
     if (!body) return;
+    const a = state.analysis;
     const st = state.eventsState;
-    const rows = $$("tr[data-kind]", body);
+    const evs = (a && a.events) || [];
+    const total = evs.length;
     const q = st.q.trim().toLowerCase();
+    const needAll = st.expanded || Boolean(q);
+    if (needAll && !st.allRendered) {
+      body.innerHTML = evs.map((e) => eventRow(e, state.evUtcBase)).join("")
+        || `<tr><td colspan="4" class="empty">No events logged.</td></tr>`;
+      st.allRendered = true;
+    }
+    const rows = $$("tr[data-kind]", body);
     let shown = 0;
     let hl = 0;
     rows.forEach((r) => {
-      const kind = r.getAttribute("data-kind") || "";
       if (r.getAttribute("data-hl") === "1") hl++;
+      const kind = r.getAttribute("data-kind") || "";
       const kindOk = st.filter === "all" || st.filter.split(",").includes(kind);
       const qOk = !q || (r.getAttribute("data-text") || "").includes(q);
       const hlOk = st.expanded || Boolean(q) || r.getAttribute("data-hl") === "1";
@@ -928,11 +999,13 @@
       if (vis) shown++;
     });
     const cnt = $("#ev-count");
-    if (cnt) cnt.textContent = `${shown} of ${rows.length} shown`;
+    if (cnt) cnt.textContent = `${shown} of ${total} shown`;
     const btn = $("#ev-toggle");
     if (btn) {
-      btn.classList.toggle("hidden", Boolean(q) || rows.length <= hl);
-      btn.textContent = st.expanded ? `Show highlights only (${hl} of ${rows.length})` : `Show all ${rows.length} events`;
+      btn.classList.toggle("hidden", Boolean(q) || total <= hl);
+      btn.textContent = st.expanded
+        ? `Show highlights only (${hl} of ${total})`
+        : `Show all ${total} events`;
     }
   }
 
@@ -1001,52 +1074,75 @@
   }
 
   /* ---------------- charts ---------------- */
+  function chartClipWins(a) {
+    if (state.chartRange !== "flights") return null;
+    const wins = flightsOf(a).map((f) => [f.start_s, f.end_s]);
+    return wins.length ? wins : null;
+  }
+
+  function clipLine(line, wins) {
+    if (!line || !wins) return line;
+    const ts = [];
+    const vs = [];
+    const xs = line.t || [];
+    const ys = line.v || [];
+    for (let i = 0; i < xs.length; i++) {
+      const t = xs[i];
+      if (wins.some((w) => t >= w[0] && t <= w[1])) { ts.push(t); vs.push(ys[i]); }
+    }
+    return { t: ts, v: vs };
+  }
+
   function drawCharts(a) {
     const s = a.series || {};
-    const markers = a.markers || [];
+    const wins = chartClipWins(a);
+    const rawLine = lineSrc;
+    const src = (ln) => clipLine(rawLine(ln), wins);
+    const inWins = (t) => !wins || wins.some((w) => t >= w[0] - 1 && t <= w[1] + 1);
+    const markers = (a.markers || []).filter((m) => inWins(m.t));
     const mk = (kinds) => markers.filter((m) => kinds.indexOf(m.kind) >= 0);
     const chart = (id, spec) => { const el = document.getElementById(id); if (el && window.FLChart) window.FLChart.line(el, spec); };
 
     const alt = s.alt || {};
     const altLines = [];
-    if (hasLine(alt.baro_amsl)) altLines.push(Object.assign(lineSrc(alt.baro_amsl), { name: "baro AMSL", color: C.brand }));
-    if (hasLine(alt.gps_amsl)) altLines.push(Object.assign(lineSrc(alt.gps_amsl), { name: "GPS AMSL", color: C.green }));
-    if (hasLine(alt.lidar_agl)) altLines.push(Object.assign(lineSrc(alt.lidar_agl), { name: "lidar AGL", color: C.teal }));
+    if (hasLine(alt.baro_amsl)) altLines.push(Object.assign(src(alt.baro_amsl), { name: "baro AMSL", color: C.brand }));
+    if (hasLine(alt.gps_amsl)) altLines.push(Object.assign(src(alt.gps_amsl), { name: "GPS AMSL", color: C.green }));
+    if (hasLine(alt.lidar_agl)) altLines.push(Object.assign(src(alt.lidar_agl), { name: "lidar AGL", color: C.teal }));
     if (altLines.length) chart("ch-alt", { lines: altLines, markers: mk(["takeoff", "impact", "crash_disarm"]), height: 250, label: "Altitude chart" });
 
     const sp = s.speed || {};
     const spLines = [];
-    if (hasLine(sp.ground)) spLines.push(Object.assign(lineSrc(sp.ground), { name: "ground speed", color: C.teal }));
-    if (hasLine(sp.vertical)) spLines.push(Object.assign(lineSrc(sp.vertical), { name: "vertical speed (down +)", color: C.violet }));
+    if (hasLine(sp.ground)) spLines.push(Object.assign(src(sp.ground), { name: "ground speed", color: C.teal }));
+    if (hasLine(sp.vertical)) spLines.push(Object.assign(src(sp.vertical), { name: "vertical speed (down +)", color: C.violet }));
     if (spLines.length) chart("ch-speed", { lines: spLines, markers: mk(["takeoff", "impact"]), height: 210, label: "Speed chart" });
 
     const gp = s.gps || {};
-    if (hasLine(gp.nsats)) chart("ch-nsats", { lines: [Object.assign(lineSrc(gp.nsats), { name: "satellites", color: C.teal })], height: 190, label: "Satellites chart" });
-    if (hasLine(gp.hdop)) chart("ch-hdop", { lines: [Object.assign(lineSrc(gp.hdop), { name: "HDOP", color: C.amber })], height: 190, label: "HDOP chart" });
+    if (hasLine(gp.nsats)) chart("ch-nsats", { lines: [Object.assign(src(gp.nsats), { name: "satellites", color: C.teal })], height: 190, label: "Satellites chart" });
+    if (hasLine(gp.hdop)) chart("ch-hdop", { lines: [Object.assign(src(gp.hdop), { name: "HDOP", color: C.amber })], height: 190, label: "HDOP chart" });
 
     const v = s.voltage || {};
     const cfg = ((a.config || {}).relevant) || {};
     const vLines = [];
-    if (hasLine(v.measured)) vLines.push(Object.assign(lineSrc(v.measured), { name: "measured", color: C.brand }));
-    if (hasLine(v.resting)) vLines.push(Object.assign(lineSrc(v.resting), { name: "resting estimate (failsafe source)", color: C.gray, dash: "6 5" }));
+    if (hasLine(v.measured)) vLines.push(Object.assign(src(v.measured), { name: "measured", color: C.brand }));
+    if (hasLine(v.resting)) vLines.push(Object.assign(src(v.resting), { name: "resting estimate (failsafe source)", color: C.gray, dash: "6 5" }));
     const thr = [];
     if (isNum(cfg.BATT_LOW_VOLT) && cfg.BATT_LOW_VOLT > 0) thr.push({ y: cfg.BATT_LOW_VOLT, label: "low " + cfg.BATT_LOW_VOLT + " V", color: C.amber });
     if (isNum(cfg.BATT_CRT_VOLT) && cfg.BATT_CRT_VOLT > 0) thr.push({ y: cfg.BATT_CRT_VOLT, label: "critical " + cfg.BATT_CRT_VOLT + " V", color: C.red });
     if (vLines.length) chart("ch-volt", { lines: vLines, thresholds: thr, height: 240, label: "Voltage chart" });
 
     const cur = s.current || {};
-    if (hasLine(cur.amps)) chart("ch-curr", { lines: [Object.assign(lineSrc(cur.amps), { name: "current", color: C.violet })], height: 170, label: "Current chart" });
+    if (hasLine(cur.amps)) chart("ch-curr", { lines: [Object.assign(src(cur.amps), { name: "current", color: C.violet })], height: 170, label: "Current chart" });
 
     const mo = s.motors || {};
     const mLines = [];
-    if (hasLine(mo.max)) mLines.push(Object.assign(lineSrc(mo.max), { name: "strongest", color: "#F7B57E", width: 1.5 }));
-    if (hasLine(mo.mean)) mLines.push(Object.assign(lineSrc(mo.mean), { name: "mean", color: C.brand, width: 2.2 }));
-    if (hasLine(mo.min)) mLines.push(Object.assign(lineSrc(mo.min), { name: "weakest", color: C.gray, width: 1.5 }));
+    if (hasLine(mo.max)) mLines.push(Object.assign(src(mo.max), { name: "strongest", color: "#F7B57E", width: 1.5 }));
+    if (hasLine(mo.mean)) mLines.push(Object.assign(src(mo.mean), { name: "mean", color: C.brand, width: 2.2 }));
+    if (hasLine(mo.min)) mLines.push(Object.assign(src(mo.min), { name: "weakest", color: C.gray, width: 1.5 }));
     if (mLines.length) chart("ch-motors", { lines: mLines, height: 200, label: "Motor power chart" });
 
     const vb = s.vibe || {};
     const vKeys = Object.keys(vb).sort();
-    const vbLines = vKeys.map((k, i) => Object.assign(lineSrc(vb[k]), {
+    const vbLines = vKeys.map((k, i) => Object.assign(src(vb[k]), {
       name: k.replace("imu", "IMU "), color: [C.brand, C.teal, C.violet, C.green][i % 4],
     }));
     if (vbLines.length) chart("ch-vibe", {
@@ -1056,8 +1152,8 @@
 
     const att = s.att || {};
     const aLines = [];
-    if (hasLine(att.roll)) aLines.push(Object.assign(lineSrc(att.roll), { name: "roll", color: C.brand }));
-    if (hasLine(att.pitch)) aLines.push(Object.assign(lineSrc(att.pitch), { name: "pitch", color: C.teal }));
+    if (hasLine(att.roll)) aLines.push(Object.assign(src(att.roll), { name: "roll", color: C.brand }));
+    if (hasLine(att.pitch)) aLines.push(Object.assign(src(att.pitch), { name: "pitch", color: C.teal }));
     if (aLines.length) chart("ch-att", { lines: aLines, height: 200, label: "Attitude chart" });
   }
 
@@ -1261,13 +1357,26 @@
       if (f) uploadFile(f);
     });
     const totop = $("#totop");
+    let spyIdleTimer = null;
     window.addEventListener("scroll", () => {
       if (totop) totop.classList.toggle("show", window.scrollY > 700);
+      state.spyScrolling = true;
+      clearTimeout(spyIdleTimer);
+      spyIdleTimer = setTimeout(() => {
+        state.spyScrolling = false;
+        if (Date.now() < state.spyLockUntil) return;
+        spySync();
+      }, 150);
     }, { passive: true });
     if (totop) totop.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   /* ---------------- boot ---------------- */
+  try {
+    state.onlyProblems = localStorage.getItem("fl_only_problems") === "1";
+    state.chartRange = localStorage.getItem("fl_chart_range") === "all" ? "all" : "flights";
+  } catch (e) { /* storage unavailable */ }
+  try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (e) { /* ignore */ }
   initSearch();
   initGlobal();
   const initial = parseHash();

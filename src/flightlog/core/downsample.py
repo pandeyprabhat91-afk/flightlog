@@ -105,8 +105,9 @@ def build_series(p: ParsedLog, seg: Segments) -> dict:
     if bat is not None:
         bsec, bcols = bat
         out["voltage"]["measured"] = _line(bsec, bcols.get("Volt"))
-        if "VoltR" in bcols:
-            out["voltage"]["resting"] = _line(bsec, bcols.get("VoltR"))
+        voltr = bcols.get("VoltR")
+        if voltr is not None and np.isfinite(voltr).any() and float(np.nanmax(voltr)) > 0.0:
+            out["voltage"]["resting"] = _line(bsec, voltr)
         if "Curr" in bcols:
             out["current"]["amps"] = _line(bsec, bcols.get("Curr"))
 

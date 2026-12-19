@@ -19,6 +19,9 @@ def main(argv=None) -> int:
     s = sub.add_parser("serve", help="start the local web UI (default)")
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--no-open", action="store_true")
+    r = sub.add_parser("report", help="analyse a .BIN log and write a PDF report")
+    r.add_argument("path")
+    r.add_argument("-o", "--out")
     sub.add_parser("version")
     args = ap.parse_args(argv)
     if args.cmd == "version":
@@ -28,6 +31,18 @@ def main(argv=None) -> int:
         from .server import serve
 
         return serve(port=args.port, open_browser=not args.no_open)
+    if args.cmd == "report":
+        from .pdf import build_pdf
+
+        out = args.out or (args.path.rsplit(".", 1)[0] + "_flight_report.pdf")
+        try:
+            res = analyse_file(args.path)
+            build_pdf(res, out)
+        except Exception as e:  # noqa: BLE001
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        print(f"wrote {out}")
+        return 0
     if args.cmd == "analyse":
         try:
             res = analyse_file(args.path)

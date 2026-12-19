@@ -22,6 +22,7 @@ _MIME = {
     ".txt": "text/plain; charset=utf-8",
 }
 _CHUNK = 1 << 20
+MAX_UPLOAD = 2 * 1024 ** 3
 
 
 class AppServer(ThreadingHTTPServer):
@@ -45,6 +46,7 @@ class AppServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "FlightLog/" + __version__
+    protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):  # quiet
         pass
@@ -62,6 +64,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+            "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+        )
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -72,8 +81,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj).encode("utf-8"), "application/json")
 
     def _authed(self) -> bool:
-        cookie = self.headers.get("Cookie") or ""
-        return f"fl_session={self.server.token}" in cookie
+        raw = self.headers.get("Cookie") or ""
+        for part in raw.split(";"):
+            key, _, val = part.strip().partition("=")
+            if key == "fl_session" and val == self.server.token:
+                return True
+        return False
 
     def _static(self, name: str) -> None:
         if not name or "/" in name or "\\" in name or ".." in name:
@@ -111,6 +124,30 @@ class Handler(BaseHTTPRequestHandler):
             return self._static("index.html")
         return self._send(403, _LANDING_HTML, "text/html; charset=utf-8")
 
+    def _send_pdf(self, analysis: dict) -> None:
+        from .pdf import build_pdf  # lazy: core/server work without the PDF extra
+
+        tmp_dir = history.data_dir() / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_dir / f"{secrets.token_hex(6)}.pdf"
+        try:
+            build_pdf(analysis, str(tmp))
+            data = tmp.read_bytes()
+        except Exception as e:  # noqa: BLE001
+            return self._json({"error": f"pdf failed: {e}"}, 500)
+        finally:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+        stem = str(analysis.get("file", {}).get("name", "flightlog")).rsplit(".", 1)[0]
+        safe = "".join(c if c.isalnum() or c in "._- " else "_" for c in stem) or "flightlog"
+        fname = f"{safe}_flight_report.pdf"
+        return self._send(
+            200, data, "application/pdf",
+            {"Content-Disposition": f'attachment; filename="{fname}"'},
+        )
+
     def _api_get(self, path: str):
         if path == "/api/health":
             return self._json({"status": "ok", "version": __version__})
@@ -121,6 +158,12 @@ class Handler(BaseHTTPRequestHandler):
             if job is None:
                 return self._json({"error": "no such job"}, 404)
             return self._json(job.to_dict())
+        if path.startswith("/api/analysis/") and path.endswith("/pdf"):
+            aid = unquote(path[len("/api/analysis/") : -len("/pdf")])
+            analysis = history.get(aid)
+            if analysis is None:
+                return self._json({"error": "no such analysis"}, 404)
+            return self._send_pdf(analysis)
         if path.startswith("/api/analysis/"):
             aid = unquote(path[len("/api/analysis/") :])
             analysis = history.get(aid)
@@ -145,6 +188,8 @@ class Handler(BaseHTTPRequestHandler):
             length = 0
         if length <= 0:
             return self._json({"error": "empty upload"}, 400)
+        if length > MAX_UPLOAD:
+            return self._json({"error": "upload too large (max 2 GB)"}, 413)
         name = unquote(self.headers.get("X-Filename", "upload.BIN")) or "upload.BIN"
         name = Path(name.replace("\\", "/")).name or "upload.BIN"
         tmp_dir = history.data_dir() / "tmp"

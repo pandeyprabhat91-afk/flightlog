@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import series
+from . import thresholds as T
 from .model import ParsedLog
 
 EV_ARM = {"ARMED", "AUTO_ARMED"}
@@ -95,9 +96,9 @@ def detect_liftoff(sec, agl) -> float | None:
     agl = np.asarray(agl, dtype=float)
     if sec.size == 0:
         return None
-    idxs = np.flatnonzero(np.isfinite(agl) & (agl >= 1.5))
+    idxs = np.flatnonzero(np.isfinite(agl) & (agl >= T.LIFTOFF_AGL_M))
     for i in idxs:
-        j = int(np.searchsorted(sec, sec[i] + 2.0, side="right"))
+        j = int(np.searchsorted(sec, sec[i] + T.LIFTOFF_SUSTAIN_S, side="right"))
         j = min(j, sec.size - 1)
         if j > i and np.nanmean(agl[i : j + 1]) >= 1.0:
             return float(sec[i])
@@ -113,7 +114,7 @@ def detect_fall(sec, vs) -> tuple[float, float] | None:
     order = np.argsort(sec)
     sec, vs = sec[order], vs[order]
     v = series.smooth(vs, 5)
-    above = np.isfinite(v) & (v >= 3.0)
+    above = np.isfinite(v) & (v >= T.FALL_VS_MS)
     n = sec.size
     i = 0
     while i < n:
@@ -123,7 +124,7 @@ def detect_fall(sec, vs) -> tuple[float, float] | None:
         j = i
         while j + 1 < n and above[j + 1]:
             j += 1
-        if sec[j] - sec[i] >= 2.0:
+        if sec[j] - sec[i] >= T.FALL_SUSTAIN_S:
             k = j + 1
             while k < n:
                 if np.isfinite(v[k]) and v[k] < 1.0:
@@ -160,7 +161,7 @@ def _fall_evidence(p: ParsedLog, fall: tuple[float, float], f_end: float, win_en
     """
     f0 = fall[0]
     ip_t, ip_v = _vibe_peak_between(p, f0 - 1.0, f_end + 3.0)
-    if ip_v is not None and ip_v >= 25.0:
+    if ip_v is not None and ip_v >= T.VIBE_IMPACT:
         return True, ip_t
     clip = p.col("VIBE", "Clip") if p.has("VIBE") else None
     imus = p.col("VIBE", "IMU") if p.has("VIBE") else None
@@ -175,14 +176,14 @@ def _fall_evidence(p: ParsedLog, fall: tuple[float, float], f_end: float, win_en
     if vs is not None:
         vsec, vval = vs
         vm = (vsec >= f0) & (vsec <= min(f_end + 2.0, win_end + 0.01)) & np.isfinite(vval)
-        if vm.any() and float(np.nanmax(vval[vm])) >= 8.0:
+        if vm.any() and float(np.nanmax(vval[vm])) >= T.FALL_CRASH_VS_MS:
             return True, f_end
     if p.has("ATT") and p.col("ATT", "Roll") is not None:
         asec = p.sec("ATT")
         roll = p.col("ATT", "Roll")
         pitch = p.col("ATT", "Pitch")
         am = (asec >= f0) & (asec <= win_end + 0.01) & np.isfinite(roll) & np.isfinite(pitch)
-        if am.any() and float(np.nanmax(np.hypot(roll[am], pitch[am]))) >= 45.0:
+        if am.any() and float(np.nanmax(np.hypot(roll[am], pitch[am]))) >= T.FALL_TILT_DEG:
             return True, f_end
     return False, None
 
@@ -251,7 +252,9 @@ def segment(p: ParsedLog) -> Segments:
 
         crashes_in = [t for t in crash_ts if s0 <= t <= s1 + 0.01]
         rr, rp = attitude_end(s0, s1)
-        tipped = (rr is not None and abs(rr) >= 45.0) or (rp is not None and abs(rp) >= 45.0)
+        tipped = (rr is not None and abs(rr) >= T.FALL_TILT_DEG) or (
+            rp is not None and abs(rp) >= T.FALL_TILT_DEG
+        )
 
         fall_here = fall is not None and s0 <= fall[0] <= s1 + 0.01
         impact_t = None
@@ -299,7 +302,7 @@ def segment(p: ParsedLog) -> Segments:
         elif tipped or crashes_in:
             outcome = "tip_over"
             end = float(crashes_in[0]) if crashes_in else s1
-        elif w["open_at_end"] and (agl_at(s1) or 0.0) > 5.0:
+        elif w["open_at_end"] and (agl_at(s1) or 0.0) > T.GROUND_TAIL_M:
             outcome = "cut_off"
             end = s1
         else:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from .. import series
+from .. import thresholds as T
 from . import Context, F
 
 G = "integrity"
@@ -124,7 +125,7 @@ def gps_alt_source(ctx: Context):
         f"detrended (10 s high-pass) noise correlation r = {r:+.2f} over the longest flight",
         "copied altitude would give r ~ 1.0",
     ]
-    if r >= 0.95:
+    if r >= T.LIDAR_CORR_COPY:
         return F(
             "integrity.gps_alt_source",
             G,
@@ -133,7 +134,7 @@ def gps_alt_source(ctx: Context):
             f"GPS altitude tracks baro noise (r = {r:.2f}) — looks copied",
             ev,
         )
-    if r >= 0.8:
+    if r >= T.LIDAR_CORR_PASS:
         return F(
             "integrity.gps_alt_source",
             G,
@@ -189,7 +190,7 @@ def voltage_sag(ctx: Context):
         v = series.interp(grid, bsec, volt)
         t = series.interp(grid, tsec, thr)
         ok = np.isfinite(v) & np.isfinite(t)
-        if ok.sum() < 90 or float(np.nanstd(t[ok])) < 2.0:
+        if ok.sum() < 90 or float(np.nanstd(t[ok])) < T.SAG_STD_MIN_PCT:
             continue
         dv = np.diff(v[ok])
         dt = np.diff(t[ok])
@@ -213,13 +214,13 @@ def voltage_sag(ctx: Context):
     ]
     if len(results) > 1:
         ev.append("other flights: " + ", ".join(f"F{n}: r={rr:+.2f}" for rr, n, _ in results[1:]))
-    if r <= -0.5:
+    if r <= T.SAG_R_PASS:
         return F(
             "integrity.voltage_sag", G, "Voltage sag vs throttle", "PASS",
             f"Voltage sags with throttle (r = {r:.2f}, flight {fn}) — real loaded pack behaviour",
             ev,
         )
-    if r <= -0.2:
+    if r <= T.SAG_R_CAUTION:
         return F(
             "integrity.voltage_sag", G, "Voltage sag vs throttle", "CAUTION",
             f"Weak voltage-throttle sag correlation (r = {r:.2f}, flight {fn})", ev,
@@ -243,7 +244,7 @@ def climb_feasible(ctx: Context):
             ["MOTB / AGL missing"],
         )
     sec, a, src = agl
-    high = (a >= 1500.0) & np.isfinite(sec)
+    high = (a >= T.CLIMB_CHECK_AGL_M) & np.isfinite(sec)
     if not ctx.flights:
         high &= False
     if not high.any():
@@ -272,7 +273,7 @@ def climb_feasible(ctx: Context):
         f"peak AGL {float(np.nanmax(a)):.0f} m (source {src})",
         f"MOTB.LiftMax median {med:.2f} above 1,500 m (samples {lm.size})",
     ]
-    if med < 0.6:
+    if med < T.LIFT_MARGIN_MIN:
         return F(
             "integrity.climb_feasible",
             G,

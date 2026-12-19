@@ -1,0 +1,34 @@
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: pwsh scripts/build.ps1
+          - os: macos-14
+            script: bash scripts/build.sh
+          - os: macos-13
+            script: bash scripts/build.sh
+          - os: ubuntu-latest
+            script: bash scripts/build.sh
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: ${{ matrix.script }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flightlog-${{ matrix.os }}
+          path: |
+            dist/flightlog-*
+          if-no-files-found: error

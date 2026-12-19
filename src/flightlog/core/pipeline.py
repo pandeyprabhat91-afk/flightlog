@@ -19,6 +19,10 @@ def _round(v):
 
 def analyse_file(path: str, progress=None) -> dict:
     p = parse.parse_log(path, progress=progress)
+    return analyse_parsed(p, progress=progress)
+
+
+def analyse_parsed(p, progress=None) -> dict:
     if progress:
         progress("segments", 0.0)
     seg = segments.segment(p)

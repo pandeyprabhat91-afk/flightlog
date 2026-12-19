@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .. import thresholds as T
 from . import Context, F
 
 G = "attitude"
@@ -25,7 +26,7 @@ def stability(ctx: Context):
         f"pitch mean {fl['pitch_mean']:.1f} deg (std {fl['pitch_std']:.1f})",
         f"max tilt {tilt:.1f} deg",
     ]
-    if tilt > 45.0:
+    if tilt > T.TILT_STUMBLE_DEG:
         return F(
             "attitude.stability",
             G,
@@ -34,7 +35,11 @@ def stability(ctx: Context):
             f"Aircraft exceeded 45 deg tilt in flight (max {tilt:.0f} deg)",
             ev,
         )
-    if tilt > 15.0 or fl["roll_std"] > 5.0 or fl["pitch_std"] > 5.0:
+    if (
+        tilt > T.TILT_STABLE_DEG
+        or fl["roll_std"] > T.ATT_STD_MAX
+        or fl["pitch_std"] > T.ATT_STD_MAX
+    ):
         return F(
             "attitude.stability",
             G,
@@ -63,7 +68,7 @@ def heading(ctx: Context):
         )
     ystd = fl["yaw_std"]
     ev = [f"yaw mean {fl['yaw_mean']:.0f} deg, std {ystd:.1f} deg in flight"]
-    if ystd < 15.0:
+    if ystd < T.HEADING_STD_MAX:
         return F(
             "attitude.heading", G, "Heading hold", "PASS", f"Heading held (std {ystd:.1f} deg)", ev
         )
@@ -92,7 +97,10 @@ def ending(ctx: Context):
         )
     if outcomes:
         ev.append("flight outcomes: " + ", ".join(outcomes))
-    if tipped or (rest and float(np.hypot(rest["roll"], rest["pitch"])) >= 45.0) or fell:
+    if not ev:
+        ev.append("no flight outcome or rest attitude logged")
+    rest_tilt = float(np.hypot(rest["roll"], rest["pitch"])) if rest else 0.0
+    if tipped or (rest and rest_tilt >= T.TILT_STUMBLE_DEG) or fell:
         what = (
             "tipped over"
             if tipped
@@ -122,15 +130,15 @@ def turn_kicks(ctx: Context):
     for f in ctx.flights:
         end = f["end_s"]
         if f.get("outcome") in ("fell", "tip_over"):
-            end = max(f["start_s"], end - 60.0)
+            end = max(f["start_s"], end - T.STABLE_TAIL_S)
         m = (asec >= f["start_s"]) & (asec <= end)
         s, v = asec[m], pitch[m]
         if len(s) < 10:
             continue
-        j = np.searchsorted(s, s + 2.0)
+        j = np.searchsorted(s, s + T.TURN_KICK_WIN_S)
         j = np.clip(j, 0, len(s) - 1)
         dv = np.abs(v[j] - v)
-        kicks += int(np.sum(dv > 15.0))
+        kicks += int(np.sum(dv > T.TURN_KICK_DEG))
     ev = [f"pitch excursions > 15 deg within 2 s: {kicks}"]
     if kicks > 0:
         return F(

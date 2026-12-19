@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import series
+from . import thresholds as T
 from .model import ParsedLog
 from .segments import Segments, detect_fall
 
@@ -162,7 +163,7 @@ def _gps_metrics(p: ParsedLog, seg: Segments, warnings: list[str]) -> dict:
         if base.any() and pos is not None:
             gap = _gap_to_pos(sec[base], lat[base], lng[base])
             sfix = sec[base]
-            big = np.isfinite(gap) & (gap > 100.0)
+            big = np.isfinite(gap) & (gap > T.GPS_JUMP_M)
             for i0, i1 in _runs(big, sfix, max_gap=2.0):
                 seg_gap = gap[i0 : i1 + 1]
                 jumps.append(
@@ -288,7 +289,7 @@ def compute_metrics(p: ParsedLog, seg: Segments) -> dict:
     for f in air:
         e = f["end_s"]
         if f["outcome"] in ("fell", "tip_over"):
-            e = max(f["start_s"], e - 60.0)
+            e = max(f["start_s"], e - T.STABLE_TAIL_S)
         stable_wins.append((f["start_s"], e))
     if not stable_wins:
         stable_wins = flight_wins

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .. import thresholds as T
 from . import Context, F
 
 G = "navigation"
@@ -30,14 +31,14 @@ def fix_quality(ctx: Context):
     if r.get("hacc_max") is not None:
         ev.append(f"HAcc max {r['hacc_max']:.2f} m, VAcc max {r['vacc_max']:.2f} m")
     bad = (
-        r["fix_pct"] < 85
-        or (r.get("sats_min") is not None and r["sats_min"] < 6)
-        or (r.get("hdop_max") is not None and r["hdop_max"] > 2.0)
+        r["fix_pct"] < T.GPS_FIX_FAIL_PCT
+        or (r.get("sats_min") is not None and r["sats_min"] < T.GPS_SATS_MIN)
+        or (r.get("hdop_max") is not None and r["hdop_max"] > T.GPS_HDOP_MAX)
     )
     warn = (
-        r["fix_pct"] < 99
-        or (r.get("sats_min") is not None and r["sats_min"] < 9)
-        or (r.get("hacc_max") is not None and r["hacc_max"] > 2.0)
+        r["fix_pct"] < T.GPS_FIX_GOOD_PCT
+        or (r.get("sats_min") is not None and r["sats_min"] < T.GPS_SATS_WARN)
+        or (r.get("hacc_max") is not None and r["hacc_max"] > T.GPS_HACC_MAX_M)
     )
     if bad:
         return F(
@@ -165,7 +166,7 @@ def position_consistency(ctx: Context):
             ["max divergence below 100 m for all valid fixes"],
         )
     worst = max(j["max_gap_m"] for _, j in bad)
-    st = "FAIL" if worst > 1000.0 else "CAUTION"
+    st = "FAIL" if worst > T.GPS_JUMP_FAIL_M else "CAUTION"
     return F(
         "gps.position_consistency",
         G,
@@ -203,7 +204,7 @@ def ekf_innovations(ctx: Context):
             ev,
         )
     mx = max(vals.values())
-    if mx > 2.0:
+    if mx > T.EKF_RATIO_FAIL:
         return F(
             "gps.ekf_innovations",
             G,
@@ -212,7 +213,7 @@ def ekf_innovations(ctx: Context):
             f"EKF innovation test ratios exceeded 2.0 (max {mx:.2f}) — GPS rejected",
             ev,
         )
-    if mx > 1.0:
+    if mx > T.EKF_RATIO_WARN:
         return F(
             "gps.ekf_innovations",
             G,
@@ -266,7 +267,7 @@ def jamming_signature(ctx: Context):
     loss = ctx.get("gps.loss")
     gl = _glitch_events(ctx)
     flying = [t for t in gl if ctx.in_flight(t)]
-    jumps = [j for r in recs for j in (r.get("jumps") or []) if j["max_gap_m"] > 1000.0]
+    jumps = [j for r in recs for j in (r.get("jumps") or []) if j["max_gap_m"] > T.GPS_JUMP_FAIL_M]
     ev = []
     if loss is not None and loss.status == "FAIL":
         ev.append(loss.summary)
@@ -311,8 +312,8 @@ def second_receiver(ctx: Context):
         f"valid GPS week: {r.get('gw_valid')}",
     ]
     jumps = r.get("jumps") or []
-    implausible = (r.get("sats_min") is not None and r["sats_min"] >= 40) or (
-        r.get("hdop_max") is not None and r["hdop_max"] <= 0.3
+    implausible = (r.get("sats_min") is not None and r["sats_min"] >= T.GPS2_IMPLAUSIBLE_SATS) or (
+        r.get("hdop_max") is not None and r["hdop_max"] <= T.GPS2_IMPLAUSIBLE_HDOP
     )
     if jumps:
         worst = max(j["max_gap_m"] for j in jumps)

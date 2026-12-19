@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .. import thresholds as T
 from . import Context, F
 
 G = "vibration"
@@ -24,9 +25,9 @@ def level(ctx: Context):
     ev = [f"peak VibeZ in flight per IMU (impact excluded): {_fmt_imu(vals)}"]
     if v.get("peak_z"):
         ev.append(f"peak VibeZ overall: {_fmt_imu(v['peak_z'])} at t={v.get('peak_t')}")
-    if worst > 60.0:
+    if worst > T.VIBE_FAIL:
         st, sm = "FAIL", f"IMU{worst_imu} vibration {worst:.1f} m/s2 — above the 60 m/s2 fail line"
-    elif worst >= 30.0:
+    elif worst >= T.VIBE_CONCERN:
         st, sm = (
             "CAUTION",
             f"IMU{worst_imu} vibration {worst:.1f} m/s2 — above the 30 m/s2 concern line",

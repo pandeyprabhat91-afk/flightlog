@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .. import thresholds as T
 from . import Context, F
 
 G = "propulsion"
@@ -18,7 +19,7 @@ def saturation(ctx: Context):
         )
     s = m.get("saturation_s") or 0.0
     ev = [f"time with any motor >= 90%: {s:.1f} s", f"motor channels: {', '.join(m['channels'])}"]
-    if s >= 10.0:
+    if s >= T.MOTOR_SAT_S:
         return F(
             "propulsion.saturation",
             G,
@@ -60,7 +61,7 @@ def imbalance(ctx: Context):
         if imb_f is not None
         else "final n/a",
     ]
-    if max(fin) > 90 and min(fin) < 50:
+    if max(fin) > T.MOTOR_SPLIT_HIGH and min(fin) < T.MOTOR_SPLIT_LOW:
         return F(
             "propulsion.imbalance",
             G,
@@ -69,7 +70,9 @@ def imbalance(ctx: Context):
             f"Motors split at the end: {max(fin):.0f}% pinned vs {min(fin):.0f}% collapsed",
             ev,
         )
-    if (imb_c is not None and imb_c > 25.0) or (imb_f is not None and imb_f > 25.0):
+    if (imb_c is not None and imb_c > T.MOTOR_IMBALANCE_PCT) or (
+            imb_f is not None and imb_f > T.MOTOR_IMBALANCE_PCT
+        ):
         return F(
             "propulsion.imbalance",
             G,
@@ -128,7 +131,7 @@ def hover_power(ctx: Context):
     if hover is not None:
         hp = float(hover) * 100.0
         ev.append(f"MOT_THST_HOVER {hp:.0f}%")
-        if cruise <= hp + 25.0:
+        if cruise <= hp + T.HOVER_MARGIN_PCT:
             return F(
                 "propulsion.hover_power",
                 G,

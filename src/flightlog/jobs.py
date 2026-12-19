@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import secrets
 import threading
+import time
 from pathlib import Path
 
 from . import history
@@ -20,6 +21,7 @@ class Job:
         self.done = False
         self.error: str | None = None
         self.analysis_id: str | None = None
+        self.finished_at: float | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -37,10 +39,19 @@ JOBS: dict[str, Job] = {}
 _LOCK = threading.Lock()
 
 
+def _prune() -> None:
+    finished = [j for j in JOBS.values() if j.done]
+    if len(finished) > 50:
+        finished.sort(key=lambda j: j.finished_at or 0.0)
+        for old in finished[:-50]:
+            JOBS.pop(old.id, None)
+
+
 def submit(path: str, name: str) -> Job:
     job = Job(secrets.token_hex(8), name)
     with _LOCK:
         JOBS[job.id] = job
+        _prune()
     t = threading.Thread(target=_run, args=(job, path), daemon=True)
     t.start()
     return job
@@ -62,6 +73,8 @@ def _run(job: Job, path: str) -> None:
 
     try:
         analysis = analyse_file(path, progress=progress)
+        if job.name and isinstance(analysis.get("file"), dict):
+            analysis["file"]["name"] = job.name
         history.add(analysis)
         job.analysis_id = analysis["id"]
         job.stage = "report"
@@ -71,6 +84,7 @@ def _run(job: Job, path: str) -> None:
         job.error = f"{type(e).__name__}: {e}"
         job.done = True
     finally:
+        job.finished_at = time.time()
         try:
             Path(path).unlink(missing_ok=True)
         except OSError:

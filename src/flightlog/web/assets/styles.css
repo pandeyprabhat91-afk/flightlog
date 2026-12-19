@@ -490,3 +490,11 @@ details.block > summary { font-size: 12.5px; font-weight: 650; color: var(--mute
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* ---- P2 additions ---- */
+.btn-soft { background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 45%, transparent); color: var(--brand-strong); font-weight: 700; }
+.btn-soft:hover { border-color: var(--brand); color: var(--brand-strong); }
+.recent-card { padding: 0; cursor: default; }
+.rc-open { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 13px 14px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rc-open .rc-name { display: block; }
+.rc-open .rc-meta { display: flex; }

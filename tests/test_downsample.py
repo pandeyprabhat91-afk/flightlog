@@ -62,3 +62,21 @@ def test_downsample_keeps_mid_bucket_spike():
     assert y2.max() == 99.0
     assert len(t2) <= 1000
     assert t2[0] == 0.0 and t2[-1] == t[-1]
+
+
+def test_zero_voltr_is_not_emitted_as_resting_line():
+    from conftest import make_log
+
+    sec = np.arange(0, 100, 1.0)
+    n = len(sec)
+    p = make_log(
+        span_s=100.0,
+        columns={
+            "BAT": {
+                "sec": sec, "Inst": np.zeros(n), "Volt": np.full(n, 50.0), "VoltR": np.zeros(n),
+            }
+        },
+    )
+    s = ds.build_series(p, sg.segment(p))
+    assert s["voltage"]["measured"]
+    assert "resting" not in s["voltage"] or s["voltage"]["resting"] is None

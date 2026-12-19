@@ -34,3 +34,14 @@ def test_cli_analyse_end_to_end(corpus_dir, tmp_path):
     assert a["narrative"]["what_happened"]
     assert "NaN" not in out.read_text()
     assert cli.main(["analyse", str(tmp_path / "missing.bin")]) == 1
+
+
+@pytest.mark.slow
+def test_cli_report_writes_pdf(corpus_dir, tmp_path):
+    pytest.importorskip("reportlab")
+    pytest.importorskip("matplotlib")
+    out = tmp_path / "r.pdf"
+    rc = cli.main(["report", str(corpus_dir / "00000003.BIN"), "-o", str(out)])
+    assert rc == 0
+    assert out.read_bytes()[:5] == b"%PDF-"
+    assert cli.main(["report", str(tmp_path / "missing.bin"), "-o", str(out)]) == 1
