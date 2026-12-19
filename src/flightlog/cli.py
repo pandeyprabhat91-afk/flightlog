@@ -16,11 +16,18 @@ def main(argv=None) -> int:
     a = sub.add_parser("analyse", help="analyse a .BIN log and write the Analysis JSON")
     a.add_argument("path")
     a.add_argument("-o", "--out")
+    s = sub.add_parser("serve", help="start the local web UI (default)")
+    s.add_argument("--port", type=int, default=0)
+    s.add_argument("--no-open", action="store_true")
     sub.add_parser("version")
     args = ap.parse_args(argv)
     if args.cmd == "version":
         print(__version__)
         return 0
+    if args.cmd == "serve":
+        from .server import serve
+
+        return serve(port=args.port, open_browser=not args.no_open)
     if args.cmd == "analyse":
         try:
             res = analyse_file(args.path)
@@ -35,8 +42,9 @@ def main(argv=None) -> int:
         else:
             print(txt)
         return 0
-    ap.print_help()
-    return 2
+    from .server import serve
+
+    return serve()
 
 
 if __name__ == "__main__":

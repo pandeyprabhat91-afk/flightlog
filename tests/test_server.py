@@ -1,0 +1,110 @@
+import http.client
+import json
+import threading
+import time
+
+from flightlog import history, server
+
+
+def _analysis(aid="0123456789abcdef"):
+    return {
+        "id": aid,
+        "file": {
+            "name": "x.BIN",
+            "size": 10,
+            "analysed_at": "2026-12-18T00:00:00Z",
+            "source_path": "x",
+        },
+        "headline": {"verdict": "CAUTION", "title": "t", "summary": "s"},
+    }
+
+
+def _serve():
+    srv = server.make_server(token="tok123", port=0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def test_server_auth_static_and_api(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLIGHTLOG_HOME", str(tmp_path))
+    srv = _serve()
+    port = srv.server_address[1]
+    try:
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request("GET", "/")
+        r = c.getresponse()
+        r.read()
+        assert r.status == 403
+        c.request("GET", "/?t=tok123")
+        r = c.getresponse()
+        r.read()
+        assert r.status == 302
+        ck = r.getheader("Set-Cookie") or ""
+        assert "fl_session=tok123" in ck
+        cookie = ck.split(";")[0]
+
+        c.request("GET", "/", headers={"Cookie": cookie})
+        r = c.getresponse()
+        body = r.read()
+        assert r.status == 200 and b'<div id="app">' in body
+
+        c.request("GET", "/static/app.js", headers={"Cookie": cookie})
+        r = c.getresponse()
+        assert r.status == 200 and b"FlightLog SPA" in r.read()
+
+        c.request("GET", "/api/health")
+        r = c.getresponse()
+        r.read()
+        assert r.status == 401
+        c.request("GET", "/api/health", headers={"Cookie": cookie})
+        r = c.getresponse()
+        j = json.loads(r.read())
+        assert r.status == 200 and j["status"] == "ok"
+
+        a = _analysis()
+        history.add(a)
+        c.request("GET", "/api/history", headers={"Cookie": cookie})
+        r = c.getresponse()
+        j = json.loads(r.read())
+        assert r.status == 200 and j[0]["id"] == a["id"]
+        c.request("GET", f"/api/analysis/{a['id']}", headers={"Cookie": cookie})
+        r = c.getresponse()
+        assert r.status == 200 and json.loads(r.read())["id"] == a["id"]
+        c.request("DELETE", f"/api/analysis/{a['id']}", headers={"Cookie": cookie})
+        r = c.getresponse()
+        assert r.status == 200 and json.loads(r.read())["deleted"] is True
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_upload_invalid_file_reports_job_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLIGHTLOG_HOME", str(tmp_path))
+    srv = _serve()
+    port = srv.server_address[1]
+    try:
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        hdrs = {
+            "Cookie": "fl_session=tok123",
+            "X-Filename": "bad.BIN",
+            "Content-Type": "application/octet-stream",
+        }
+        c.request("POST", "/api/upload", body=b"this is not a dataflash log", headers=hdrs)
+        r = c.getresponse()
+        j = json.loads(r.read())
+        assert r.status == 202 and "job_id" in j
+        jid = j["job_id"]
+        st = {}
+        for _ in range(200):
+            c.request("GET", f"/api/jobs/{jid}", headers={"Cookie": "fl_session=tok123"})
+            r = c.getresponse()
+            st = json.loads(r.read())
+            if st.get("done"):
+                break
+            time.sleep(0.05)
+        assert st.get("done") is True
+        assert st.get("error") and "DataFlash" in st["error"]
+        assert not list((tmp_path / "tmp").glob("*.bin"))
+    finally:
+        srv.shutdown()
+        srv.server_close()

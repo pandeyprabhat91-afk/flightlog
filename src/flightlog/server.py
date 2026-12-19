@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+import json
+import secrets
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+from . import __version__, history, jobs
+
+ASSETS = Path(__file__).resolve().parent / "web" / "assets"
+_MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".woff2": "font/woff2",
+    ".json": "application/json",
+    ".txt": "text/plain; charset=utf-8",
+}
+_CHUNK = 1 << 20
+
+
+class AppServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, addr, token: str):
+        super().__init__(addr, Handler)
+        self.token = token
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "FlightLog/" + __version__
+
+    def log_message(self, fmt, *args):  # quiet
+        pass
+
+    # ---------- helpers ----------
+    def _send(
+        self,
+        code: int,
+        body: bytes = b"",
+        ctype: str = "application/json",
+        headers: dict | None = None,
+    ) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def _json(self, obj, code: int = 200) -> None:
+        self._send(code, json.dumps(obj).encode("utf-8"), "application/json")
+
+    def _authed(self) -> bool:
+        cookie = self.headers.get("Cookie") or ""
+        return f"fl_session={self.server.token}" in cookie
+
+    def _static(self, name: str) -> None:
+        if not name or "/" in name or "\\" in name or ".." in name:
+            return self._send(404, b"not found", "text/plain")
+        p = (ASSETS / name).resolve()
+        if p.parent != ASSETS.resolve() or not p.is_file():
+            return self._send(404, b"not found", "text/plain")
+        ctype = _MIME.get(p.suffix.lower(), "application/octet-stream")
+        self._send(200, p.read_bytes(), ctype)
+
+    # ---------- GET ----------
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path == "/":
+            return self._index(parsed)
+        if path.startswith("/static/"):
+            return self._static(path[len("/static/") :])
+        if path.startswith("/api/"):
+            if not self._authed():
+                return self._json({"error": "unauthorized"}, 401)
+            return self._api_get(path)
+        self._send(404, b"not found", "text/plain")
+
+    def _index(self, parsed):
+        token = self.server.token
+        q = parse_qs(parsed.query)
+        if q.get("t", [None])[0] == token:
+            headers = {
+                "Set-Cookie": f"fl_session={token}; HttpOnly; SameSite=Strict; Path=/",
+                "Location": "/",
+            }
+            return self._send(302, b"", "text/plain", headers)
+        if self._authed():
+            return self._static("index.html")
+        return self._send(
+            403,
+            b"Open FlightLog using the tokenised URL printed by `flightlog serve`.",
+            "text/plain",
+        )
+
+    def _api_get(self, path: str):
+        if path == "/api/health":
+            return self._json({"status": "ok", "version": __version__})
+        if path == "/api/history":
+            return self._json(history.list_entries())
+        if path.startswith("/api/jobs/"):
+            job = jobs.get(unquote(path[len("/api/jobs/") :]))
+            if job is None:
+                return self._json({"error": "no such job"}, 404)
+            return self._json(job.to_dict())
+        if path.startswith("/api/analysis/"):
+            aid = unquote(path[len("/api/analysis/") :])
+            analysis = history.get(aid)
+            if analysis is None:
+                return self._json({"error": "no such analysis"}, 404)
+            return self._json(analysis)
+        return self._json({"error": "not found"}, 404)
+
+    # ---------- POST ----------
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/upload":
+            if not self._authed():
+                return self._json({"error": "unauthorized"}, 401)
+            return self._upload()
+        self._json({"error": "not found"}, 404)
+
+    def _upload(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0:
+            return self._json({"error": "empty upload"}, 400)
+        name = unquote(self.headers.get("X-Filename", "upload.BIN")) or "upload.BIN"
+        name = Path(name.replace("\\", "/")).name or "upload.BIN"
+        tmp_dir = history.data_dir() / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_dir / f"{secrets.token_hex(8)}.bin"
+        remaining = length
+        try:
+            with open(tmp, "wb") as fh:
+                while remaining > 0:
+                    chunk = self.rfile.read(min(_CHUNK, remaining))
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    remaining -= len(chunk)
+        except OSError as e:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return self._json({"error": f"upload failed: {e}"}, 500)
+        if remaining > 0:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return self._json({"error": "upload truncated"}, 400)
+        job = jobs.submit(str(tmp), name)
+        return self._json({"job_id": job.id, "name": name}, 202)
+
+    # ---------- DELETE ----------
+    def do_DELETE(self):
+        parsed = urlparse(self.path)
+        if not self._authed():
+            return self._json({"error": "unauthorized"}, 401)
+        if parsed.path.startswith("/api/analysis/"):
+            aid = unquote(parsed.path[len("/api/analysis/") :])
+            return self._json({"deleted": history.delete(aid)})
+        self._json({"error": "not found"}, 404)
+
+
+def make_server(token: str | None = None, port: int = 0) -> AppServer:
+    return AppServer(("127.0.0.1", port), token or secrets.token_hex(16))
+
+
+def serve(port: int = 0, open_browser: bool = True) -> int:
+    srv = make_server(port=port)
+    real_port = srv.server_address[1]
+    url = f"http://127.0.0.1:{real_port}/?t={srv.token}"
+    print(f"FlightLog {__version__} — open {url}", flush=True)
+    print("Press Ctrl+C to stop.", flush=True)
+    if open_browser:
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+    return 0

@@ -1,0 +1,26 @@
+:root {
+  --bg: #0E1620;
+  --panel: #16212D;
+  --panel-2: #1B2836;
+  --border: #243242;
+  --border-soft: #1D2A38;
+  --ink: #E8EEF4;
+  --muted: #8FA0B0;
+  --faint: #66798B;
+  --cyan: #3FB6C9;
+  --amber: #F2A93B;
+  --red: #E5484D;
+  --green: #3DD68C;
+  --slate: #8FA0B0;
+  --violet: #9B7EDE;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --shadow: 0 8px 28px rgba(0, 0, 0, .35);
+}
+
+.st-pass { --c: var(--green); }
+.st-caution { --c: var(--amber); }
+.st-fail { --c: var(--red); }
+.st-unknown { --c: var(--slate); }

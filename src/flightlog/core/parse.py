@@ -256,6 +256,12 @@ def parse_log(path: str, progress=None) -> ParsedLog:
     if progress:
         progress("parse", 0.0)
     size = os.path.getsize(path)
+    with open(path, "rb") as _fh:
+        magic = _fh.read(2)
+    if magic != b"\xa3\x95":
+        raise ValueError(
+            "not an ArduPilot DataFlash .BIN log (bad header — expected the A3 95 DataFlash magic)"
+        )
     sha = _sha256(path)
     log = mavutil.mavlink_connection(path, dialect="ardupilotmega")
 
@@ -325,6 +331,8 @@ def parse_log(path: str, progress=None) -> ParsedLog:
 
     if progress:
         progress("parse", 1.0)
+    if n == 0:
+        raise ValueError("not an ArduPilot DataFlash .BIN log (no records decoded)")
 
     columns = {
         t: {k: np.asarray(v, dtype=np.float64) for k, v in c.items()} for t, c in cols.items()
