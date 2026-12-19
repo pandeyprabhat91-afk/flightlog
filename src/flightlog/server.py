@@ -109,11 +109,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(302, b"", "text/plain", headers)
         if self._authed():
             return self._static("index.html")
-        return self._send(
-            403,
-            b"Open FlightLog using the tokenised URL printed by `flightlog serve`.",
-            "text/plain",
-        )
+        return self._send(403, _LANDING_HTML, "text/html; charset=utf-8")
 
     def _api_get(self, path: str):
         if path == "/api/health":
@@ -187,6 +183,29 @@ class Handler(BaseHTTPRequestHandler):
             aid = unquote(parsed.path[len("/api/analysis/") :])
             return self._json({"deleted": history.delete(aid)})
         self._json({"error": "not found"}, 404)
+
+
+_LANDING_HTML = (
+    '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">\n'
+    '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
+    "<title>FlightLog is running</title>\n<style>\n"
+    "body{margin:0;background:#0E1620;color:#E8EEF4;min-height:100vh;display:grid;"
+    'place-items:center;font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}\n'
+    ".card{max-width:560px;margin:24px;padding:28px 30px;background:#16212D;"
+    "border:1px solid #243242;border-radius:12px}\n"
+    ".k{color:#3FB6C9;font-size:11px;font-weight:800;letter-spacing:2px}\n"
+    "h1{margin:6px 0 10px;font-size:22px}\np{margin:6px 0;color:#8FA0B0}\n"
+    "code{font-family:ui-monospace,Menlo,monospace;color:#E8EEF4;background:#1B2836;"
+    "padding:2px 6px;border-radius:5px}\n"
+    '</style></head><body><div class="card">\n'
+    '<div class="k">FLIGHTLOG</div>\n'
+    "<h1>FlightLog is running \u2014 open the launch link</h1>\n"
+    "<p>This address needs the one-time token printed at startup, otherwise any web page "
+    "could talk to it.</p>\n"
+    "<p>Run <code>flightlog serve</code> in a terminal, or open the URL logged in "
+    "<code>flightlog/out/server.log</code>.</p>\n"
+    "</div></body></html>"
+).encode("utf-8")
 
 
 def make_server(token: str | None = None, port: int = 0) -> AppServer:
