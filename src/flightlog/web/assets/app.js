@@ -1,4 +1,6 @@
-/* FlightLog SPA — renders the Analysis JSON produced by the engine. */
+/* FlightLog SPA — renders the Analysis JSON produced by the engine.
+   Light Instamart-inspired UI: hero + recent cards on home; sheet-style report sections
+   with quick-nav category tiles, sticky rail, scroll-spy, hash deep-links and search. */
 (function () {
   "use strict";
 
@@ -8,7 +10,6 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   }[c]));
-
   const isNum = (v) => v != null && isFinite(v);
   const fmt = (v, d) => (isNum(v) ? Number(v).toFixed(d == null ? 1 : d) : "—");
   const fmtInt = (v) => (isNum(v) ? Math.round(v).toLocaleString() : "—");
@@ -16,7 +17,7 @@
     s = Math.round(s || 0);
     const h = Math.floor(s / 3600);
     const m = Math.floor((s % 3600) / 60);
-    const r = s % 60;
+    const r = Math.abs(s % 60);
     if (h) return `${h}h${String(m).padStart(2, "0")}m`;
     if (m) return `${m}m ${String(r).padStart(2, "0")}s`;
     return `${r}s`;
@@ -28,7 +29,7 @@
     const s = String(st || "UNKNOWN").toUpperCase();
     return `<span class="chip st-${s.toLowerCase()}"><b>${STATUS_ICON[s] || "·"}</b>${esc(s)}</span>`;
   };
-  const tile = (v, l, s) => `<div class="tile"><div class="tile-v" title="${esc(v)}">${v}</div><div class="tile-l">${esc(l)}</div>${s ? `<div class="tile-s">${esc(s)}</div>` : ""}</div>`;
+  const prio = (p) => `<span class="prio prio-${esc(String(p || "").toLowerCase())}">${esc(p)}</span>`;
 
   async function api(path, opts) {
     const r = await fetch(path, opts || {});
@@ -40,29 +41,67 @@
     return r.json();
   }
 
+  /* ---------------- icons ---------------- */
+  const svg = (inner) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  const IC = {
+    overview: svg('<rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>'),
+    fixes: svg('<path d="M14.7 6.3a4.2 4.2 0 0 0-5.4 5.4L3.5 17.5V20h2.5l5.8-5.8a4.2 4.2 0 0 0 5.4-5.4l-2.4 2.4-2.2-2.2z"/>'),
+    flights: svg('<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>'),
+    gps: svg('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'),
+    rc: svg('<path d="M5 12a10 10 0 0 1 14 0"/><path d="M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor" stroke="none"/>'),
+    power: svg('<rect x="2" y="7" width="17" height="10" rx="3"/><path d="M22 10.5v3"/><path d="M11 8.5 9 12h2.5L10 15.5"/>'),
+    propulsion: svg('<circle cx="12" cy="12" r="2"/><path d="M12 9.6c0-3 .8-5 2.6-5 1.7 0 2 3.6-.6 5M14.4 12c3 0 5 .8 5 2.6 0 1.7-3.6 2-5-.6M12 14.4c0 3-.8 5-2.6 5-1.7 0-2-3.6.6-5M9.6 12c-3 0-5-.8-5-2.6 0-1.7 3.6-2 5 .6"/>'),
+    vibration: svg('<path d="M2 12h3l1.6-4 3 9 2.2-13 2.4 10 1.4-2H22"/>'),
+    attitude: svg('<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11z"/>'),
+    events: svg('<path d="M8.5 6H21M8.5 12H21M8.5 18H21"/><circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/>'),
+    integrity: svg('<path d="M12 3l7 3v5.2c0 4.4-3 7.8-7 9.8-4-2-7-5.4-7-9.8V6z"/><path d="m9 12 2.2 2.2L15.5 9.5"/>'),
+    allchecks: svg('<rect x="3" y="3" width="18" height="18" rx="4.5"/><path d="m8 12 2.6 2.6L16 9"/>'),
+    appendix: svg('<path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H19v17.5H7.5A2.5 2.5 0 0 0 5 22z"/><path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H19"/>'),
+    download: svg('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/>'),
+    search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>'),
+  };
+
+  /* ---------------- section layout ---------------- */
   const SECTIONS = [
-    ["overview", "Overview", null],
-    ["flights", "Flights", "flight"],
-    ["gps", "GPS", "navigation"],
-    ["rc", "RC link", "rc"],
-    ["power", "Power", "power"],
-    ["propulsion", "Propulsion", "propulsion"],
-    ["vibration", "Vibration & EKF", "vibration"],
-    ["attitude", "Attitude", "attitude"],
-    ["events", "Events", null],
-    ["integrity", "Integrity", "integrity"],
-    ["fixes", "Checks & Fixes", null],
-    ["appendix", "Appendix", null],
+    { id: "overview", label: "Overview", group: null, icon: "overview", cluster: "Summary" },
+    { id: "fixes", label: "Verdict & Fixes", group: "@overall", icon: "fixes", cluster: "Summary" },
+    { id: "flights", label: "Flights", group: "flight", icon: "flights", cluster: "Forensics" },
+    { id: "gps", label: "GPS", group: "navigation", icon: "gps", cluster: "Forensics" },
+    { id: "rc", label: "RC link", group: "rc", icon: "rc", cluster: "Forensics" },
+    { id: "power", label: "Power", group: "power", icon: "power", cluster: "Forensics" },
+    { id: "propulsion", label: "Propulsion", group: "propulsion", icon: "propulsion", cluster: "Forensics" },
+    { id: "vibration", label: "Vibration & EKF", group: "vibration", icon: "vibration", cluster: "Forensics" },
+    { id: "attitude", label: "Attitude", group: "attitude", icon: "attitude", cluster: "Forensics" },
+    { id: "events", label: "Events", group: null, icon: "events", cluster: "Evidence" },
+    { id: "integrity", label: "Integrity", group: "integrity", icon: "integrity", cluster: "Evidence" },
+    { id: "allchecks", label: "All checks", group: null, icon: "allchecks", cluster: "Evidence" },
+    { id: "appendix", label: "Appendix", group: null, icon: "appendix", cluster: "Evidence" },
   ];
+  const CLUSTERS = ["Summary", "Forensics", "Evidence"];
   const GROUP_SECTION = {
     navigation: "gps", rc: "rc", power: "power", propulsion: "propulsion",
     vibration: "vibration", attitude: "attitude", flight: "flights", integrity: "integrity",
   };
-  const C = { cyan: "#3FB6C9", amber: "#F2A93B", red: "#E5484D", green: "#3DD68C", slate: "#8FA0B0", violet: "#9B7EDE" };
+  const C = {
+    brand: "#F07A12", teal: "#0E8A94", green: "#0C831F", red: "#D62F2F",
+    violet: "#6C4BD1", blue: "#1C6FD6", gray: "#98A2B3", amber: "#C97A0A",
+  };
+  const FINDING_ORDER = [
+    "power.sag_compensation", "power.current_sensor", "power.failsafe_fired", "power.critical_action",
+    "gps.position_consistency", "gps.second_receiver", "gps.loss", "gps.jamming_signature",
+    "ekf.failsafe", "vibration.clipping", "vibration.level", "attitude.ending", "attitude.stability",
+    "propulsion.thrust_loss", "propulsion.saturation", "propulsion.imbalance", "power.voltage_range",
+    "power.capacity_usage", "flight.completion", "flight.outcome", "flight.speed_discipline",
+    "rc.receiver_present", "integrity.climb_feasible", "vibration.lane_switches", "rc.failsafe_config",
+  ];
 
-  const state = { history: [], analysis: null, activeSection: "overview", uploading: null };
+  const state = {
+    history: [], analysis: null, activeSection: "overview", onlyProblems: false,
+    observer: null, pendingSection: null, eventsState: { filter: "all", q: "", expanded: false },
+    checksFilter: "all", searchSel: -1, searchResults: [],
+  };
 
-  /* ---------------- helpers on analysis ---------------- */
+  /* ---------------- analysis helpers ---------------- */
   const flightsOf = (a) => (a.flights || []).filter((f) => f.kind === "flight");
   const check = (a, id) => (a.checks || []).find((c) => c.id === id) || null;
   const checksOfGroup = (a, g) => (a.checks || []).filter((c) => c.group === g);
@@ -70,82 +109,219 @@
     const s = (a.scorecard || []).find((x) => x.group === group);
     return s ? s.status : null;
   };
-  const sec = (id, inner) => `<section class="sec" id="sec-${id}">${inner}</section>`;
-  const secHead = (title, sub) => `<div class="sec-head"><h2>${esc(title)}</h2>${sub ? `<div class="sec-sub">${esc(sub)}</div>` : ""}</div>`;
+  function secStatus(a, def) {
+    if (!def.group) return null;
+    if (def.group === "@overall") return (a.headline || {}).verdict || null;
+    return scoreOf(a, def.group);
+  }
+  function groupCounts(a, group) {
+    const n = { FAIL: 0, CAUTION: 0, PASS: 0, UNKNOWN: 0 };
+    checksOfGroup(a, group).forEach((c) => { n[c.status] = (n[c.status] || 0) + 1; });
+    return n;
+  }
 
-  function checkRow(c) {
-    const ev = (c.evidence || []).length
+  /* ---------------- tiny view builders ---------------- */
+  const kpi = (v, l, s) => `<div class="kpi"><b>${v}</b><span>${esc(l)}</span>${s ? `<em>${esc(s)}</em>` : ""}</div>`;
+  const kpis = (...items) => `<div class="kpis">${items.map((it) => kpi(it[0], it[1], it[2])).join("")}</div>`;
+  const stat = (ic, cls, v, l, s) => `<div class="stat"><div class="stat-ic ${cls}">${ic}</div><div><div class="stat-v">${v}</div><div class="stat-l">${esc(l)}</div>${s ? `<div class="stat-s">${esc(s)}</div>` : ""}</div></div>`;
+  const secStatChip = (a, group) => { const st = scoreOf(a, group); return st ? chip(st) : ""; };
+  const lineSrc = (s) => (s ? { t: s.t || [], v: s.v || [] } : null);
+  const hasLine = (s) => Boolean(s && (s.t || []).length);
+
+  function secOpen(id, title, sub, chipHtml) {
+    const def = SECTIONS.find((s) => s.id === id) || { icon: "overview" };
+    return `<section class="sec" id="sec-${id}">
+      <div class="sec-head">
+        <div class="sec-ic" aria-hidden="true">${IC[def.icon] || ""}</div>
+        <div class="sec-title-wrap"><h2>${esc(title)}</h2>${sub ? `<div class="sec-sub">${esc(sub)}</div>` : ""}</div>
+        ${chipHtml || ""}
+      </div>`;
+  }
+
+  function checkRow(c, opts) {
+    opts = opts || {};
+    const st = String(c.status || "UNKNOWN").toLowerCase();
+    const soft = (st === "pass" || st === "unknown") ? ' data-soft="1"' : "";
+    const ev = !opts.compact && (c.evidence || []).length
       ? `<ul class="check-ev">${c.evidence.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : "";
-    return `<div class="check"><div>${chip(c.status)}</div><div class="check-main">
-      <div class="check-title">${esc(c.title)} <span class="check-id">${esc(c.id)}</span></div>
-      <div class="check-sum">${esc(c.summary)}</div>${ev}</div></div>`;
-  }
-  function checksBlock(a, group) {
-    const items = checksOfGroup(a, group);
-    if (!items.length) return `<div class="empty">No checks in this group for this log.</div>`;
-    return `<div class="checks">${items.map(checkRow).join("")}</div>`;
+    return `<div class="check st-${st}" data-check-id="${esc(c.id)}"${soft}>
+      <div class="check-mark" aria-hidden="true">${STATUS_ICON[String(c.status || "UNKNOWN").toUpperCase()] || "·"}</div>
+      <div class="check-main">
+        <div class="check-top"><span class="check-title">${esc(c.title)}</span><span class="check-id">${esc(c.id)}</span></div>
+        <div class="check-sum">${esc(c.summary || "")}</div>${ev}
+      </div></div>`;
   }
 
-  /* ---------------- top bar + rail ---------------- */
+  function areaChecks(a, group) {
+    const all = checksOfGroup(a, group);
+    if (!all.length) return `<div class="empty">No checks in this area for this log.</div>`;
+    const bad = all.filter((c) => c.status === "FAIL" || c.status === "CAUTION");
+    const unk = all.filter((c) => c.status === "UNKNOWN");
+    const pass = all.filter((c) => c.status === "PASS");
+    return `${bad.length || unk.length ? `<div class="checks">${bad.map((c) => checkRow(c)).join("")}${unk.map((c) => checkRow(c, { compact: true })).join("")}</div>` : ""}
+      ${pass.length ? `<details class="pass-group" data-soft="1"><summary>${pass.length} passed check${pass.length > 1 ? "s" : ""}</summary><div class="checks">${pass.map((c) => checkRow(c, { compact: true })).join("")}</div></details>` : ""}`;
+  }
+
+  /* ---------------- top bar ---------------- */
   function renderTopbar() {
     const a = state.analysis;
-    const tf = $("#topbar-file");
-    if (a) {
-      const fw = (a.identity.firmware || "").replace(/^(\S+)\s+V/, "$1 V");
-      tf.textContent = `${a.file.name} · ${fw} · ${a.identity.frame || ""} · ${a.identity.utc_start || ""}`;
-      $("#topbar-actions").innerHTML = `<button class="btn" id="btn-home">Analyse another</button>`;
-      $("#btn-home").onclick = goHome;
-    } else {
-      tf.textContent = "runs offline · nothing leaves this machine";
-      $("#topbar-actions").innerHTML = "";
+    const fileEl = $("#topbar-file");
+    const act = $("#topbar-actions");
+    if (!a) {
+      fileEl.textContent = "";
+      act.innerHTML = "";
+      return;
     }
+    const fw = String((a.identity || {}).firmware || "").split(" (")[0];
+    fileEl.textContent = `${a.file.name} · ${fw} · ${(a.identity || {}).frame || ""}`;
+    fileEl.title = a.file.name;
+    act.innerHTML = `
+      <button class="btn toggle ${state.onlyProblems ? "active" : ""}" id="btn-only" aria-pressed="${state.onlyProblems}" title="Hide PASS and UNKNOWN checks">Only problems</button>
+      <button class="btn" id="btn-json">${IC.download} JSON</button>
+      <button class="btn btn-brand" id="btn-new">Analyse another</button>`;
+    $("#btn-only").onclick = () => {
+      state.onlyProblems = !state.onlyProblems;
+      document.body.classList.toggle("only-problems", state.onlyProblems);
+      renderTopbar();
+    };
+    $("#btn-json").onclick = downloadJson;
+    $("#btn-new").onclick = goHome;
   }
 
+  function downloadJson() {
+    const a = state.analysis;
+    if (!a) return;
+    const blob = new Blob([JSON.stringify(a, null, 1)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = String(a.file.name || "flightlog").replace(/\.bin$/i, "") + ".analysis.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    toast("Analysis JSON downloaded");
+  }
+
+  /* ---------------- rail ---------------- */
   function renderRail() {
     const rail = $("#rail");
     const a = state.analysis;
     if (!a) { rail.innerHTML = ""; return; }
-    const items = SECTIONS.map(([id, label, group]) => {
-      const st = group ? scoreOf(a, group) : null;
-      const dot = st ? `<i class="dot st-${st.toLowerCase()}"></i>` : `<i class="dot dot-none"></i>`;
-      return `<button class="rail-btn ${state.activeSection === id ? "active" : ""}" data-sec="${id}">${dot}<span>${esc(label)}</span></button>`;
-    }).join("");
-    rail.innerHTML = `<div class="rail-title">Sections</div>${items}<div class="rail-foot">FlightLog engine ${esc(a.engine || "")}</div>`;
+    const fixCount = (a.fixes || []).length;
+    const failCount = (a.checks || []).filter((c) => c.status === "FAIL").length;
+    let html = "";
+    for (const cl of CLUSTERS) {
+      html += `<div class="rail-group">${cl}</div>`;
+      for (const s of SECTIONS.filter((x) => x.cluster === cl)) {
+        const st = secStatus(a, s);
+        const dot = st ? `<i class="rdot st-${st.toLowerCase()}"></i>` : "";
+        let badge = "";
+        if (s.id === "fixes" && fixCount) badge = `<span class="rcount">${fixCount}</span>`;
+        if (s.id === "allchecks" && failCount) badge = `<span class="rcount bad">${failCount}</span>`;
+        html += `<button class="rail-btn ${state.activeSection === s.id ? "active" : ""}" data-sec="${s.id}">
+          <span class="ric">${IC[s.icon] || ""}</span><span class="rlbl">${esc(s.label)}</span>${dot}${badge}</button>`;
+      }
+    }
+    html += `<div class="rail-foot">FlightLog engine ${esc(a.engine || "")}</div>`;
+    rail.innerHTML = html;
     $$(".rail-btn", rail).forEach((b) => { b.onclick = () => gotoSection(b.getAttribute("data-sec")); });
   }
 
-  function gotoSection(id) {
+  function railSetActive(id) {
+    $$(".rail-btn", $("#rail")).forEach((b) => b.classList.toggle("active", b.getAttribute("data-sec") === id));
+  }
+
+  /* ---------------- routing ---------------- */
+  function hashFor(id, sec) {
+    return "#/analysis/" + encodeURIComponent(id) + (sec && sec !== "overview" ? "/" + sec : "");
+  }
+  function parseHash() {
+    const m = /^#\/analysis\/([0-9a-f]{16})(?:\/([a-z]+))?/.exec(location.hash || "");
+    return m ? { id: m[1], sec: m[2] || null } : null;
+  }
+  function gotoSection(id, fromUser) {
+    const a = state.analysis;
+    if (!a) return;
     state.activeSection = id;
-    renderRail();
+    railSetActive(id);
+    if (fromUser !== false) history.replaceState(null, "", hashFor(a.id, id));
     const el = document.getElementById("sec-" + id);
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function goHome() {
+    if (state.observer) { state.observer.disconnect(); state.observer = null; }
+    state.analysis = null;
+    state.onlyProblems = false;
+    document.body.classList.remove("only-problems");
+    history.replaceState(null, "", location.pathname + location.search);
+    closeSearch();
+    renderHome();
+    window.scrollTo(0, 0);
+  }
+  function openAnalysis(id, section) {
+    return (async () => {
+      const main = $("#main");
+      if (state.observer) { state.observer.disconnect(); state.observer = null; }
+      document.body.dataset.view = "analysis";
+      main.innerHTML = `<div class="loading">Loading analysis…</div>`;
+      try {
+        const a = await api("/api/analysis/" + encodeURIComponent(id));
+        state.analysis = a;
+        state.activeSection = section || "overview";
+        state.pendingSection = section || null;
+        state.eventsState = { filter: "all", q: "", expanded: false };
+        state.checksFilter = "all";
+        history.replaceState(null, "", hashFor(id, section || "overview"));
+        renderAnalysis();
+      } catch (e) {
+        main.innerHTML = `<div class="sec"><div class="callout err"><div class="callout-title">Could not load analysis</div>${esc(e.message)}</div></div>`;
+      }
+    })();
+  }
+  window.addEventListener("hashchange", () => {
+    const h = parseHash();
+    if (!h) { if (state.analysis) renderHomeFromHash(); return; }
+    if (state.analysis && state.analysis.id === h.id) {
+      if (h.sec && h.sec !== state.activeSection) gotoSection(h.sec, false);
+    } else {
+      openAnalysis(h.id, h.sec);
+    }
+  });
+  function renderHomeFromHash() {
+    if (state.observer) { state.observer.disconnect(); state.observer = null; }
+    state.analysis = null;
+    renderHome();
   }
 
   /* ---------------- home ---------------- */
   async function renderHome() {
-    state.analysis = null;
     document.body.dataset.view = "home";
     renderTopbar();
     renderRail();
     $("#main").innerHTML = `
       <section class="home">
-        <div class="home-hero">
-          <h1>Drop a flight log to read what happened</h1>
-          <p class="lead">ArduPilot DataFlash <code>.BIN</code> — parsed, segmented and checked entirely offline on this machine.</p>
+        <div class="hero">
+          <div class="hero-copy">
+            <span class="hero-badge">OFFLINE · PRIVATE · LOCAL</span>
+            <h1>Drop a flight log.<br>Read what really happened.</h1>
+            <p class="hero-sub">ArduPilot DataFlash <code>.BIN</code> — parsed, segmented and checked on this machine. Nothing leaves your computer.</p>
+          </div>
           <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Drop a .BIN flight log here or click to browse">
-            <div class="dz-icon">⬆</div>
-            <div class="dz-main">Drop a <strong>.BIN</strong> flight log here</div>
-            <div class="dz-sub">or click to browse</div>
+            <div class="dz-ic" aria-hidden="true">⬆</div>
+            <div class="dz-txt">
+              <div class="dz-main">Drop a <b>.BIN</b> flight log here</div>
+              <div class="dz-sub">or <span class="dz-link">browse files</span></div>
+            </div>
           </div>
         </div>
-        <div class="recents"><h2>Recent analyses</h2><div id="recent-list"><div class="empty">Loading…</div></div></div>
+        <div class="recents">
+          <div class="recents-head"><h2>Recent analyses</h2><span class="muted small" id="recent-count"></span></div>
+          <div id="recent-grid" class="recent-grid"><div class="empty">Loading…</div></div>
+        </div>
       </section>`;
     bindDropzone();
-    try {
-      state.history = await api("/api/history");
-    } catch (e) {
-      state.history = [];
-    }
+    try { state.history = await api("/api/history"); } catch (e) { state.history = []; }
     renderRecents();
   }
 
@@ -156,47 +332,48 @@
     dz.onkeydown = (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#file-input").click(); }
     };
-    ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => {
-      e.preventDefault(); dz.classList.add("drag");
-    }));
-    ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => {
-      e.preventDefault(); dz.classList.remove("drag");
-    }));
+    ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
+    ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
     dz.addEventListener("drop", (e) => {
       e.stopPropagation();
+      document.body.classList.remove("dragging");
       const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (f) uploadFile(f);
     });
   }
 
   function renderRecents() {
-    const box = $("#recent-list");
-    if (!box) return;
+    const grid = $("#recent-grid");
+    if (!grid) return;
     const h = state.history || [];
+    const cnt = $("#recent-count");
+    if (cnt) cnt.textContent = h.length ? `${h.length} saved` : "";
     if (!h.length) {
-      box.innerHTML = `<div class="empty">No analyses yet — drop a .BIN to begin.</div>`;
+      grid.innerHTML = `<div class="empty">No analyses yet — drop a .BIN above to begin.</div>`;
       return;
     }
-    box.innerHTML = h.map((e) => `
-      <div class="recent-row" data-id="${esc(e.id)}" tabindex="0" role="button">
-        ${chip(e.verdict)}
-        <div class="recent-main">
-          <div class="recent-name">${esc(e.name)}</div>
-          <div class="recent-sub">${esc(e.headline || "")} · ${fmtBytes(e.size)} · ${esc((e.analysed_at || "").replace("T", " ").slice(0, 16))}</div>
-        </div>
-        <button class="recent-del" data-del="${esc(e.id)}" title="Delete from history" aria-label="Delete ${esc(e.name)}">✕</button>
+    grid.innerHTML = h.map((e) => `
+      <div class="recent-card" data-id="${esc(e.id)}" tabindex="0" role="button" aria-label="Open ${esc(e.name)}">
+        <div class="rc-top">${chip(e.verdict)}<button class="rc-del" data-del="${esc(e.id)}" title="Remove from history" aria-label="Remove ${esc(e.name)}">✕</button></div>
+        <div class="rc-name">${esc(e.name)}</div>
+        <div class="rc-head">${esc(e.headline || "")}</div>
+        <div class="rc-meta"><span>${fmtBytes(e.size)}</span><span>${esc((e.analysed_at || "").replace("T", " ").slice(0, 16))}</span></div>
       </div>`).join("");
-    $$(".recent-row", box).forEach((row) => {
-      row.onclick = () => openAnalysis(row.getAttribute("data-id"));
-      row.onkeydown = (e) => { if (e.key === "Enter") openAnalysis(row.getAttribute("data-id")); };
+    $$(".recent-card", grid).forEach((card) => {
+      card.onclick = () => openAnalysis(card.getAttribute("data-id"));
+      card.onkeydown = (e) => { if (e.key === "Enter") openAnalysis(card.getAttribute("data-id")); };
     });
-    $$(".recent-del", box).forEach((btn) => {
+    $$(".rc-del", grid).forEach((btn) => {
       btn.onclick = async (e) => {
         e.stopPropagation();
+        const id = btn.getAttribute("data-del");
+        const entry = (state.history || []).find((x) => x.id === id);
+        if (!confirm(`Remove "${entry ? entry.name : id}" from recent analyses?`)) return;
         try {
-          await api("/api/analysis/" + encodeURIComponent(btn.getAttribute("data-del")), { method: "DELETE" });
+          await api("/api/analysis/" + encodeURIComponent(id), { method: "DELETE" });
           state.history = await api("/api/history");
           renderRecents();
+          toast("Removed from history");
         } catch (err) { toast("Could not delete: " + err.message); }
       };
     });
@@ -213,15 +390,24 @@
     renderTopbar();
     $("#rail").innerHTML = "";
     $("#main").innerHTML = `
-      <section class="progress-view card" aria-live="polite">
-        <div class="pv-kicker">ANALYSING</div>
-        <h2>${esc(name)}</h2>
-        <div class="bar"><div class="bar-fill" id="pv-fill"></div></div>
-        <div class="pv-row"><span id="pv-stage">Uploading…</span><span id="pv-pct" class="mono">0%</span></div>
-        <div id="pv-error" class="callout err hidden"></div>
+      <section class="progress-view" aria-live="polite">
+        <div class="pv-card">
+          <div class="pv-kicker">ANALYSING</div>
+          <h2>${esc(name)}</h2>
+          <div class="bar"><div class="bar-fill" id="pv-fill"></div></div>
+          <div class="pv-row"><span id="pv-stage">Uploading…</span><span id="pv-pct" class="mono">0%</span></div>
+          <div id="pv-error" class="callout err hidden"></div>
+        </div>
       </section>`;
   }
-
+  function setProgress(pct, stage) {
+    const p = Math.max(0, Math.min(100, pct));
+    const f = $("#pv-fill");
+    if (f) f.style.width = p + "%";
+    const pc = $("#pv-pct");
+    if (pc) pc.textContent = Math.round(p) + "%";
+    if (stage != null) { const s = $("#pv-stage"); if (s) s.textContent = stage; }
+  }
   function showProgressError(msg) {
     const box = $("#pv-error");
     if (!box) { toast(msg); return; }
@@ -230,161 +416,241 @@
       <div style="margin-top:10px"><button class="btn" id="pv-back">Back to home</button></div>`;
     $("#pv-back").onclick = goHome;
   }
-
-  async function uploadFile(file) {
+  function uploadFile(file) {
     if (!file) return;
     renderProgress(file.name);
-    try {
-      const r = await fetch("/api/upload", {
-        method: "POST",
-        headers: { "X-Filename": encodeURIComponent(file.name) },
-        body: file,
-      });
-      if (!r.ok) {
-        let msg = String(r.status);
-        try { msg = (await r.json()).error || msg; } catch (e) { /* ignore */ }
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/upload");
+    xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) setProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)), "Uploading…");
+    };
+    xhr.onload = () => {
+      if (xhr.status !== 202) {
+        let msg = "HTTP " + xhr.status;
+        try { msg = JSON.parse(xhr.responseText).error || msg; } catch (e) { /* ignore */ }
         showProgressError(msg);
         return;
       }
-      const { job_id: jobId } = await r.json();
-      pollJob(jobId);
-    } catch (e) {
-      showProgressError(e.message);
-    }
+      try {
+        const j = JSON.parse(xhr.responseText);
+        setProgress(0, "Upload complete — starting analysis…");
+        pollJob(j.job_id);
+      } catch (e) { showProgressError("Bad response from server"); }
+    };
+    xhr.onerror = () => showProgressError("Upload failed — is the local FlightLog server still running?");
+    xhr.send(file);
   }
-
   function pollJob(id) {
     const tick = async () => {
       try {
         const j = await api("/api/jobs/" + encodeURIComponent(id));
-        const pct = Math.round((j.pct || 0) * 100);
-        const fill = $("#pv-fill");
-        if (fill) fill.style.width = pct + "%";
-        const st = $("#pv-stage");
-        if (st) st.textContent = STAGE_LABEL[j.stage] || j.stage;
-        const pc = $("#pv-pct");
-        if (pc) pc.textContent = pct + "%";
+        setProgress((j.pct || 0) * 100, STAGE_LABEL[j.stage] || j.stage);
         if (j.done) {
           if (j.error) { showProgressError(j.error); return; }
           if (j.id) {
-            clearProgressSelection();
-            openAnalysis(j.id);
             api("/api/history").then((h) => { state.history = h; }).catch(() => {});
+            openAnalysis(j.id);
             return;
           }
           showProgressError("Analysis finished without an id.");
           return;
         }
         setTimeout(tick, 350);
-      } catch (e) {
-        showProgressError(e.message);
-      }
+      } catch (e) { showProgressError(e.message); }
     };
     tick();
   }
-  function clearProgressSelection() { /* noop — kept for readability */ }
 
-  async function openAnalysis(id) {
-    const main = $("#main");
-    main.innerHTML = `<div class="loading">Loading analysis…</div>`;
-    try {
-      const a = await api("/api/analysis/" + encodeURIComponent(id));
-      state.analysis = a;
-      state.activeSection = "overview";
-      renderAnalysis();
-    } catch (e) {
-      main.innerHTML = `<div class="callout err"><div class="callout-title">Could not load analysis</div>${esc(e.message)}</div>`;
-    }
-  }
-
-  function goHome() {
-    renderHome();
-    window.scrollTo(0, 0);
-  }
-
-  /* ---------------- analysis view ---------------- */
+  /* ---------------- analysis render ---------------- */
   function renderAnalysis() {
     const a = state.analysis;
     if (!a) return;
     document.body.dataset.view = "analysis";
+    document.body.classList.toggle("only-problems", state.onlyProblems);
     renderTopbar();
     renderRail();
-    $("#main").innerHTML = overviewHtml(a) + flightsHtml(a) + gpsHtml(a) + rcHtml(a) + powerHtml(a)
-      + propulsionHtml(a) + vibrationHtml(a) + attitudeHtml(a) + eventsHtml(a) + integrityHtml(a)
-      + fixesHtml(a) + appendixHtml(a);
+    $("#main").innerHTML = [
+      overviewHtml, fixesHtml, flightsHtml, gpsHtml, rcHtml, powerHtml, propulsionHtml,
+      vibrationHtml, attitudeHtml, eventsHtml, integrityHtml, allchecksHtml, appendixHtml,
+    ].map((fn) => fn(a)).join("");
     drawCharts(a);
-    bindAnalysisInteractions(a);
-    window.scrollTo(0, 0);
-  }
-
-  function bindAnalysisInteractions(a) {
-    $$(".score-card").forEach((c) => {
-      c.onclick = () => gotoSection(c.getAttribute("data-goto"));
-    });
-    const evBox = $("#sec-events");
-    if (evBox) {
-      const chips = $$(".fchip", evBox);
-      const rows = $$("tbody tr", evBox);
-      chips.forEach((ch) => {
-        ch.onclick = () => {
-          chips.forEach((x) => x.classList.remove("active"));
-          ch.classList.add("active");
-          const f = ch.getAttribute("data-f");
-          rows.forEach((r) => {
-            const kinds = (r.getAttribute("data-kind") || "").split(",");
-            r.classList.toggle("hidden", !(f === "all" || kinds.indexOf(f) >= 0));
-          });
-        };
-      });
+    bindAnalysis(a);
+    setupSpy();
+    if (state.pendingSection) {
+      const sec = state.pendingSection;
+      state.pendingSection = null;
+      state.activeSection = sec;
+      railSetActive(sec);
+      const el = document.getElementById("sec-" + sec);
+      if (el) requestAnimationFrame(() => el.scrollIntoView({ block: "start" }));
+    } else {
+      window.scrollTo(0, 0);
     }
   }
 
-  /* ---------- overview ---------- */
+  function setupSpy() {
+    if (state.observer) state.observer.disconnect();
+    const inView = new Set();
+    const obs = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        const id = en.target.id.replace(/^sec-/, "");
+        if (en.isIntersecting) inView.add(id); else inView.delete(id);
+      }
+      const first = SECTIONS.find((s) => inView.has(s.id));
+      if (first && first.id !== state.activeSection) {
+        state.activeSection = first.id;
+        railSetActive(first.id);
+        if (state.analysis) history.replaceState(null, "", hashFor(state.analysis.id, first.id));
+      }
+    }, { rootMargin: "-70px 0px -55% 0px", threshold: 0 });
+    SECTIONS.forEach((s) => { const el = document.getElementById("sec-" + s.id); if (el) obs.observe(el); });
+    state.observer = obs;
+  }
+
+  /* ---------------- overview ---------------- */
+  function primaryFlight(a) {
+    const fl = flightsOf(a);
+    if (!fl.length) return null;
+    return fl.find((f) => f.outcome === "fell" || f.outcome === "tip_over" || f.outcome === "cut_off") || fl[0];
+  }
+
+  function phaseHtml(a) {
+    const f = primaryFlight(a);
+    if (!f) return "";
+    const marks = (a.markers || []).filter((m) => m.flight === f.n);
+    const mk = (k) => marks.find((m) => m.kind === k);
+    const m = a.metrics || {};
+    const cards = [["TAKEOFF", fmtT(f.start_s), ""]];
+    if (f.kind === "flight") {
+      if (f.peak_agl_m != null) cards.push(["PEAK HEIGHT", fmtInt(f.peak_agl_m) + " m", "above ground"]);
+      if ((m.path || {}).cruise_speed_ms != null) cards.push(["CRUISE SPEED", fmt(m.path.cruise_speed_ms, 1) + " m/s", "max " + fmt(m.path.max_speed_ms, 1) + " m/s"]);
+    }
+    const fs = mk("fall_start");
+    if (fs) cards.push(["FALL STARTS", fmtT(fs.t), m.fall && m.fall.height_m ? fmtInt(m.fall.height_m) + " m drop" : ""]);
+    const im = mk("impact");
+    if (im) cards.push(["IMPACT", fmtT(im.t), m.impact && m.impact.vibe_peak ? "VIBE " + fmt(m.impact.vibe_peak, 0) + " m/s²" : ""]);
+    const rest = (m.attitude || {}).rest;
+    if (rest) cards.push(["CAME TO REST", `${fmt(rest.pitch, 1)}° / ${fmt(rest.roll, 1)}°`, `pitch / roll · yaw ${fmt(rest.yaw, 0)}°`]);
+    if (f.outcome === "landed") cards.push(["LANDED", fmtT(f.end_s), "normal"]);
+    if (f.outcome === "cut_off") cards.push(["LOG ENDS", fmtT(f.end_s), "still airborne"]);
+    const cd = mk("crash_disarm");
+    if (cd) cards.push(["CRASH DISARM", fmtT(cd.t), "AngErr / crash check"]);
+    return `<h3 class="h3">${esc(f.label)} — flight in moments</h3>
+      <div class="phases">${cards.map(([k, v, s]) => `<div class="phase"><div class="ph-k">${esc(k)}</div><div class="ph-v">${v}</div>${s ? `<div class="ph-s">${esc(s)}</div>` : ""}</div>`).join("")}</div>`;
+  }
+
   function overviewHtml(a) {
     const v = String((a.headline || {}).verdict || "UNKNOWN").toLowerCase();
     const fl = flightsOf(a);
+    const m = a.metrics || {};
+    const pm = m.path || {};
+    const fb = m.fall || {};
+    const bat = m.battery || {};
+    const peak = fl.reduce((mx, f) => Math.max(mx, f.peak_agl_m || 0), 0);
     const airS = fl.reduce((s, f) => s + (f.duration_s || 0), 0);
-    const pm = (a.metrics || {}).path || {};
-    const fb = (a.metrics || {}).fall;
-    const bat = (a.metrics || {}).battery || {};
-    const peak = fl.reduce((m, f) => Math.max(m, f.peak_agl_m || 0), 0);
+
+    const cats = SECTIONS.map((s, i) => {
+      const st = secStatus(a, s);
+      return `<button class="cat" data-goto="${s.id}">
+        <span class="cat-ic c${i % 8}">${IC[s.icon] || ""}${st ? `<i class="cat-dot st-${st.toLowerCase()}"></i>` : ""}</span>
+        <span class="cat-l">${esc(s.label)}</span></button>`;
+    }).join("");
+
+    const soft = (a.checks || []).filter((c) => c.status === "FAIL" || c.status === "CAUTION");
+    const sorted = soft.slice().sort((x, y) => {
+      const sx = x.status === "FAIL" ? 0 : 1;
+      const sy = y.status === "FAIL" ? 0 : 1;
+      if (sx !== sy) return sx - sy;
+      const ix = FINDING_ORDER.indexOf(x.id);
+      const iy = FINDING_ORDER.indexOf(y.id);
+      return (ix < 0 ? 999 : ix) - (iy < 0 ? 999 : iy);
+    });
+    const findings = sorted.slice(0, 5).map((f) => `
+      <button class="finding st-${f.status.toLowerCase()}" data-goto="${GROUP_SECTION[f.group] || "allchecks"}" data-check="${esc(f.id)}">
+        <div class="fd-top">${chip(f.status)}<span class="fd-title">${esc(f.title)}</span></div>
+        <div class="fd-sum">${esc(f.summary)}</div>
+        <span class="fd-go">View evidence ›</span>
+      </button>`).join("");
+
+    const score = (a.scorecard || []).map((s) => {
+      const c = groupCounts(a, s.group);
+      const bits = [
+        c.FAIL ? `${c.FAIL} fail` : "", c.CAUTION ? `${c.CAUTION} caution` : "",
+        c.PASS ? `${c.PASS} pass` : "", c.UNKNOWN ? `${c.UNKNOWN} n/a` : "",
+      ].filter(Boolean).join(" · ");
+      return `<button class="score-card st-${String(s.status).toLowerCase()}" data-goto="${GROUP_SECTION[s.group] || "overview"}">
+        <div class="sc-top">${chip(s.status)}<span class="sc-name">${esc(s.title)}</span></div>
+        <div class="sc-counts">${esc(bits || "no checks")}</div>
+      </button>`;
+    }).join("");
+
     const fixes = a.fixes || [];
-    const topFixes = fixes.slice(0, 5).map((f) =>
-      `<li><span class="prio prio-${esc(String(f.priority).toLowerCase())}">${esc(f.priority)}</span> ${esc(f.title)}</li>`).join("");
-    const score = (a.scorecard || []).map((s) =>
-      `<div class="score-card" data-goto="${GROUP_SECTION[s.group] || "overview"}">${chip(s.status)}<span>${esc(s.title)}</span></div>`).join("");
-    return sec("overview", `
+    const topFixes = fixes.slice(0, 3).map((f, i) => `<div class="step">
+        <div class="step-no">${i + 1}</div>
+        <div class="step-b"><div class="step-title">${esc(f.title)} ${prio(f.priority)}</div>
+        <div class="step-d">${esc(f.detail)}</div></div></div>`).join("");
+
+    return `<section class="sec" id="sec-overview">
       <div class="verdict-banner st-${v}">
-        <div class="verdict-word">${esc(a.headline.verdict)} · overall verdict</div>
-        <div class="verdict-title">${esc(a.headline.title)}</div>
-        <div class="verdict-sum">${esc(a.headline.summary || "")}</div>
+        <div class="vb-ic" aria-hidden="true">${v === "fail" ? "✕" : v === "caution" ? "!" : v === "pass" ? "✓" : "?"}</div>
+        <div class="vb-body">
+          <div class="vb-kicker">${esc(a.headline.verdict)} · overall verdict</div>
+          <div class="vb-title">${esc(a.headline.title)}</div>
+          <div class="vb-sum">${esc(a.headline.summary || "")}</div>
+        </div>
       </div>
       <p class="lead">${esc((a.narrative || {}).what_happened || "")}</p>
-      <div class="tiles">
-        ${tile(fmtT(airS), "airborne", fl.length + " flight" + (fl.length === 1 ? "" : "s"))}
-        ${tile(fmtInt(pm.max_out_m) + " m", "max distance from launch", pm.path_m != null ? fmtInt(pm.path_m) + " m path" : "")}
-        ${tile(fmtInt(peak) + " m", "peak height AGL", "highest flight")}
-        ${tile(fmt(pm.max_speed_ms, 1) + " m/s", "max ground speed", "")}
-        ${tile(fb && fb.height_m != null ? fmtInt(fb.height_m) + " m" : "—", "fall height", fb ? fmt(fb.mean_vs, 1) + " m/s mean" : "no fall detected")}
-        ${tile(fmt(bat.volt_start, 1) + " → " + fmt(bat.volt_min, 1) + " V", "pack voltage start → min", bat.monitored ? "monitored source: " + bat.monitored : "")}
+      <div class="cats">${cats}</div>
+      <div class="stats">
+        ${stat(IC.flights, "c0", fmtT(airS), "airborne", fl.length + " flight" + (fl.length === 1 ? "" : "s"))}
+        ${stat(IC.gps, "c1", fmtInt(pm.max_out_m) + " m", "max distance", pm.path_m != null ? fmtInt(pm.path_m) + " m path" : "")}
+        ${stat(IC.attitude, "c2", fmtInt(peak) + " m", "peak height", "AGL")}
+        ${stat(IC.propulsion, "c3", fmt(pm.max_speed_ms, 1) + " m/s", "max speed", "")}
+        ${stat(IC.vibration, "c4", fb.height_m != null ? fmtInt(fb.height_m) + " m" : "—", "fall height", fb.mean_vs != null ? fmt(fb.mean_vs, 1) + " m/s mean" : "no fall")}
+        ${stat(IC.power, "c5", fmt(bat.volt_start, 1) + " → " + fmt(bat.volt_min, 1) + " V", "pack voltage", bat.monitored ? "monitored: " + bat.monitored : "")}
       </div>
+      ${phaseHtml(a)}
+      ${findings ? `<h3 class="h3">Key findings</h3><div class="findings">${findings}</div>` : ""}
       <h3 class="h3">Scorecard</h3>
       <div class="score-grid">${score}</div>
-      ${fixes.length ? `<h3 class="h3">Fixes to make (${fixes.length})</h3><ul class="fix-mini">${topFixes}</ul>` : ""}
-    `);
+      ${topFixes ? `<h3 class="h3">Fix first</h3><div class="steps">${topFixes}</div>` : ""}
+    </section>`;
   }
 
-  /* ---------- flights ---------- */
+  /* ---------------- fixes ---------------- */
+  function fixesHtml(a) {
+    const fixes = a.fixes || [];
+    const steps = fixes.map((f, i) => `<div class="step">
+        <div class="step-no">${i + 1}</div>
+        <div class="step-b">
+          <div class="step-title">${esc(f.title)} ${prio(f.priority)}</div>
+          <div class="step-d">${esc(f.detail)}</div>
+          <div class="step-from mono">from check: ${esc(f.from || "")}</div>
+        </div></div>`).join("");
+    const sc = (a.scorecard || []).map((s) => {
+      const c = groupCounts(a, s.group);
+      return `<div class="vr-row"><span class="vr-name">${esc(s.title)}</span>${chip(s.status)}
+        <span class="vr-counts">${c.FAIL} fail · ${c.CAUTION} caution · ${c.PASS} pass</span></div>`;
+    }).join("");
+    return `${secOpen("fixes", "Verdict & Fixes", "what failed, and the ranked actions before the next trial", secStatChip(a, "@overall"))}
+      <h3 class="h3">Fixes — in priority order</h3>
+      ${steps ? `<div class="steps">${steps}</div>` : `<div class="empty">No fixes suggested — no check failed.</div>`}
+      <h3 class="h3">Group summary</h3>
+      <div class="vr">${sc}</div>
+    </section>`;
+  }
+
+  /* ---------------- flights ---------------- */
   function timelineStrip(a) {
     const span = (a.identity || {}).span_s || 1;
     const pct = (t) => (Math.max(0, Math.min(span, t)) / span * 100).toFixed(2) + "%";
     const air = flightsOf(a);
     const armed = ((a.segments || {}).armed_windows || []);
-    const bars = armed.map((w) =>
-      `<div class="tl-armed" style="left:${pct(w.start_s)};width:calc(${pct(w.end_s)} - ${pct(w.start_s)})" title="armed ${fmtT(w.start_s)}–${fmtT(w.end_s)}"></div>`).join("");
+    const bars = armed.map((w) => `<div class="tl-armed" style="left:${pct(w.start_s)};width:calc(${pct(w.end_s)} - ${pct(w.start_s)})" title="armed ${fmtT(w.start_s)}–${fmtT(w.end_s)}"></div>`).join("");
     const fb = air.map((f) => {
       const cls = f.outcome === "landed" ? "ok" : (f.outcome === "cut_off" ? "warn" : "bad");
-      return `<div class="tl-flight ${cls}" style="left:${pct(f.start_s)};width:max(3px, calc(${pct(f.end_s)} - ${pct(f.start_s)}))" title="${esc(f.label)} · ${fmtT(f.start_s)}–${fmtT(f.end_s)} · ${esc(f.outcome)}"></div>`;
+      return `<div class="tl-flight ${cls}" style="left:${pct(f.start_s)};width:max(4px, calc(${pct(f.end_s)} - ${pct(f.start_s)}))" title="${esc(f.label)} · ${fmtT(f.start_s)}–${fmtT(f.end_s)} · ${esc(f.outcome)}"></div>`;
     }).join("");
     return `<div class="tl">
       <div class="tl-track">${bars}${fb}</div>
@@ -395,19 +661,17 @@
 
   function flightCards(a) {
     const utc = a.identity && a.identity.utc_start ? new Date(a.identity.utc_start) : null;
-    const clock = (s) => utc ? new Date(utc.getTime() + s * 1000).toISOString().slice(11, 19) + " UTC" : "";
+    const clock = (s) => (utc ? new Date(utc.getTime() + s * 1000).toISOString().slice(11, 19) + " UTC" : "");
     const all = a.flights || [];
     if (!all.length) return `<div class="empty">No armed periods found in this log.</div>`;
     return `<div class="flight-cards">${all.map((f) => {
       const outc = f.outcome === "landed" ? "pass" : (f.kind === "bench" ? "unknown" : "fail");
       const icon = outc === "pass" ? "✓" : outc === "unknown" ? "·" : "✕";
-      const windowTxt = f.kind === "flight" && utc
-        ? `${clock(f.start_s)} – ${clock(f.end_s)}`
-        : `elapsed ${fmtT(f.start_s)} – ${fmtT(f.end_s)}`;
+      const win = f.kind === "flight" && utc ? `${clock(f.start_s)} – ${clock(f.end_s)}` : `elapsed ${fmtT(f.start_s)} – ${fmtT(f.end_s)}`;
       return `<div class="flight-card">
         <div class="fc-top"><span class="fc-label">${esc(f.label)}</span>
           <span class="chip st-${outc}"><b>${icon}</b>${esc(String(f.outcome).replace("_", " "))}</span></div>
-        <div class="fc-row"><span class="mono">${fmtT(f.duration_s)}</span><span class="muted small">${esc(windowTxt)}</span></div>
+        <div class="fc-row"><span class="mono">${fmtT(f.duration_s)}</span><span class="muted small">${esc(win)}</span></div>
         <div class="fc-grid">
           <div><b>${f.peak_agl_m != null ? fmtInt(f.peak_agl_m) + " m" : "—"}</b><span>peak AGL</span></div>
           <div><b>${esc(f.mode || "—")}</b><span>mode</span></div>
@@ -419,54 +683,66 @@
   }
 
   function flightsHtml(a) {
-    return sec("flights", `
-      ${secHead("Flights", "armed windows, airborne episodes and how each flight ended")}
+    const pm = (a.metrics || {}).path || {};
+    const fl = flightsOf(a);
+    const airS = fl.reduce((s, f) => s + (f.duration_s || 0), 0);
+    const s = a.series || {};
+    const alt = s.alt || {};
+    const hasAlt = hasLine(alt.baro_amsl) || hasLine(alt.gps_amsl) || hasLine(alt.lidar_agl);
+    const hasSpeed = hasLine((s.speed || {}).ground) || hasLine((s.speed || {}).vertical);
+    return `${secOpen("flights", "Flights", "armed windows, airborne episodes and how each flight ended", secStatChip(a, "flight"))}
+      ${kpis(
+        [fmtT(airS), "airborne"], [String(fl.length), "flights"], [fmtInt(pm.max_out_m) + " m", "max distance"],
+        [pm.path_m != null ? fmtInt(pm.path_m) + " m" : "—", "path"], [fmt(pm.cruise_speed_ms, 1) + " m/s", "cruise speed"],
+        [fmt(pm.max_speed_ms, 1) + " m/s", "max speed"])}
       ${timelineStrip(a)}
       ${flightCards(a)}
-      <div class="card"><h4>Altitude (m) — baro AMSL, GPS AMSL, lidar AGL</h4><div class="chart-box" id="ch-alt"></div></div>
-      <div class="card chart-box"><h4>Speed (m/s) — ground and vertical (down +)</h4><div id="ch-speed"></div></div>
-      <h3 class="h3">Flight checks</h3>
-      ${checksBlock(a, "flight")}
-    `);
+      ${hasAlt ? `<div class="chart-card"><h4>Altitude (m) <span>baro AMSL · GPS AMSL · lidar AGL</span></h4><div class="chart-box" id="ch-alt"></div></div>` : ""}
+      ${hasSpeed ? `<div class="chart-card"><h4>Speed (m/s) <span>ground speed · vertical speed (down +)</span></h4><div class="chart-box" id="ch-speed"></div></div>` : ""}
+      <h3 class="h3">Flight checks</h3>${areaChecks(a, "flight")}
+    </section>`;
   }
 
-  /* ---------- GPS ---------- */
+  /* ---------------- GPS ---------------- */
   function gpsHtml(a) {
     const ck = check(a, "gps.jamming_signature");
     const g = (a.metrics || {}).gps || {};
     const recs = g.receivers || [];
     const r0 = recs[0] || {};
     const inn = g.innovation || {};
-    const jumps = (r0.jumps || []).length;
-    return sec("gps", `
-      ${secHead("GPS", "fix quality, interference signature and second receiver")}
+    const lost = r0.lost_fix_runs || [];
+    const jumps = r0.jumps || [];
+    const s = a.series || {};
+    const gp = s.gps || {};
+    const lostTbl = lost.length ? `<h3 class="h3">Lost-fix intervals</h3>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fix lost</th><th>Regained</th><th class="num">Duration</th></tr></thead>
+      <tbody>${lost.map((r) => `<tr><td class="mono">${fmtT(r.t0)}</td><td class="mono">${fmtT(r.t1)}</td><td class="num">${fmt(r.dur, 1)} s</td></tr>`).join("")}</tbody></table></div>` : "";
+    const jumpTbl = jumps.length ? `<h3 class="h3">Position jumps vs EKF <span class="h3s">first divergence &gt; 100 m</span></h3>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>From</th><th>To</th><th class="num">Duration</th><th class="num">Max gap</th></tr></thead>
+      <tbody>${jumps.map((j) => `<tr><td class="mono">${fmtT(j.t0)}</td><td class="mono">${fmtT(j.t1)}</td><td class="num">${fmt(j.dur, 1)} s</td><td class="num">${fmtInt(j.max_gap_m)} m</td></tr>`).join("")}</tbody></table></div>` : "";
+    return `${secOpen("gps", "GPS", "fix quality, interference signature and the second receiver", secStatChip(a, "navigation"))}
       <div class="verdict-line">${chip(ck ? ck.status : "UNKNOWN")}<span>${esc(ck ? ck.summary : "GPS not assessed in this log")}</span></div>
-      <div class="tiles">
-        ${tile(fmt(r0.fix_pct, 1) + "%", "valid fix", fmtInt(r0.samples) + " samples")}
-        ${tile((r0.sats_min == null ? "—" : r0.sats_min) + "–" + (r0.sats_max == null ? "—" : r0.sats_max), "satellites", "")}
-        ${tile(fmt(r0.hdop_min, 2) + "–" + fmt(r0.hdop_max, 2), "HDOP", "")}
-        ${tile(fmt(r0.hacc_max, 2) + " / " + fmt(r0.vacc_max, 2) + " m", "HAcc / VAcc max", "")}
-        ${tile(fmt(r0.lost_fix_s, 1) + " s", "lost fix", (r0.lost_fix_runs || []).length + " interval(s)")}
-        ${tile(String(jumps), "position jumps", "vs EKF, > 100 m")}
-      </div>
+      ${kpis(
+        [fmt(r0.fix_pct, 1) + "%", "valid fix", fmtInt(r0.samples) + " samples"],
+        [(r0.sats_min == null ? "—" : r0.sats_min) + "–" + (r0.sats_max == null ? "—" : r0.sats_max), "satellites"],
+        [fmt(r0.hdop_min, 2) + "–" + fmt(r0.hdop_max, 2), "HDOP"],
+        [fmt(r0.hacc_max, 2) + " / " + fmt(r0.vacc_max, 2) + " m", "HAcc / VAcc max"],
+        [fmt(r0.lost_fix_s, 1) + " s", "lost fix", lost.length + " interval(s)"],
+        [String(jumps.length), "position jumps"])}
       <div class="grid2">
-        <div class="card"><h4>Satellites in view</h4><div class="chart-box" id="ch-nsats"></div></div>
-        <div class="card"><h4>HDOP — lower is better</h4><div class="chart-box" id="ch-hdop"></div></div>
+        ${hasLine(gp.nsats) ? `<div class="chart-card"><h4>Satellites in view</h4><div class="chart-box" id="ch-nsats"></div></div>` : ""}
+        ${hasLine(gp.hdop) ? `<div class="chart-card"><h4>HDOP <span>lower is better</span></h4><div class="chart-box" id="ch-hdop"></div></div>` : ""}
       </div>
-      ${recs.length > 1 ? `<h3 class="h3">Second receiver (GPS2)</h3>
-        <div class="callout">${esc((check(a, "gps.second_receiver") || {}).summary || "")}</div>` : ""}
-      <h3 class="h3">EKF innovation test ratios (gate 1.0)</h3>
-      <div class="tiles">
-        ${tile(fmt(inn.sv, 2), "SV", "")}${tile(fmt(inn.sp, 2), "SP", "")}
-        ${tile(fmt(inn.sh, 2), "SH", "")}${tile(fmt(inn.sm, 2), "SM (mag)", "")}
-        ${tile(String(inn.outliers == null ? "—" : inn.outliers), "outage outliers", "> 10x gate")}
-      </div>
-      <h3 class="h3">Navigation checks</h3>
-      ${checksBlock(a, "navigation")}
-    `);
+      ${lostTbl}${jumpTbl}
+      ${recs.length > 1 ? `<h3 class="h3">Second receiver — GPS2</h3><div class="callout info">${esc((check(a, "gps.second_receiver") || {}).summary || "")}</div>` : ""}
+      <h3 class="h3">EKF innovation test ratios <span class="h3s">gate 1.0 — above it the estimator rejected the measurement</span></h3>
+      ${kpis([fmt(inn.sv, 2), "SV"], [fmt(inn.sp, 2), "SP"], [fmt(inn.sh, 2), "SH"], [fmt(inn.sm, 2), "SM · mag"],
+        [String(inn.outliers == null ? "—" : inn.outliers), "outage outliers", "> 10× gate"])}
+      <h3 class="h3">Navigation checks</h3>${areaChecks(a, "navigation")}
+    </section>`;
   }
 
-  /* ---------- RC ---------- */
+  /* ---------------- RC ---------------- */
   function rcHtml(a) {
     const rc = (a.metrics || {}).rc || {};
     const lq = check(a, "rc.link_quality_logged");
@@ -483,178 +759,224 @@
     ];
     const callout = lq && lq.status !== "PASS"
       ? `<div class="callout"><div class="callout-title">What this log cannot answer</div>${esc(lq.summary)}
-          <ul class="check-ev">${(lq.evidence || []).map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>`
-      : "";
-    return sec("rc", `
-      ${secHead("RC link", "receiver presence, failsafe configuration, and whether jamming can be assessed")}
+          <ul>${(lq.evidence || []).map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : "";
+    return `${secOpen("rc", "RC link", "receiver presence, failsafe configuration, and whether jamming can be assessed", secStatChip(a, "rc"))}
       <div class="verdict-line">${chip(verdict ? verdict.status : "UNKNOWN")}<span>${esc(verdict ? verdict.summary : "")}</span></div>
-      <dl class="kv card">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+      <dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
       ${callout}
-      <h3 class="h3">RC checks</h3>
-      ${checksBlock(a, "rc")}
-    `);
+      <h3 class="h3">RC checks</h3>${areaChecks(a, "rc")}
+    </section>`;
   }
 
-  /* ---------- power ---------- */
+  /* ---------------- power ---------------- */
   function powerHtml(a) {
     const b = (a.metrics || {}).battery || {};
     const cfg = ((a.config || {}).relevant) || {};
-    const low = cfg.BATT_LOW_VOLT, crt = cfg.BATT_CRT_VOLT;
+    const timer = cfg.BATT_LOW_TIMER;
     const pl = b.voltR_plateau;
     const fs = b.failsafe_events || [];
-    return sec("power", `
-      ${secHead("Power", "pack voltage, the source the failsafe checks, and the safety net")}
-      <div class="tiles">
-        ${tile(fmt(b.volt_start, 1) + " V", "pack at start", "")}
-        ${tile(fmt(b.volt_min_airborne != null ? b.volt_min_airborne : b.volt_min, 1) + " V", "min in flight", "min overall " + fmt(b.volt_min, 1) + " V")}
-        ${tile(b.has_current ? fmt(b.current_max, 1) + " A" : "no current", "peak current", b.has_current ? "mean " + fmt(b.current_mean, 2) + " A" : "not logged")}
-        ${tile(fmt(b.mah, 1) + " mAh", "consumed (CurrTot)", "")}
-        ${tile(b.rem_pct_min == null ? "—" : fmt(b.rem_pct_min, 0) + "–" + fmt(b.rem_pct_max, 0) + "%", "reported charge", "")}
-        ${tile(b.monitored || "—", "failsafe monitored source", "BATT_FS_VOLTSRC=" + (b.fs_voltsrc == null ? "—" : b.fs_voltsrc))}
-        ${tile(pl ? fmt(pl.value, 1) + " V" : "—", "longest resting-voltage plateau", pl ? fmtT(pl.t0) + " → " + fmtT(pl.t1) + " (" + Math.round(pl.dur) + " s)" : "")}
-        ${tile(String(fs.length), "failsafe events", fs.length ? fs.map((e) => e.phase).join(", ") : "none")}
-      </div>
-      <div class="card"><h4>Voltage (V) — measured, resting estimate, and configured thresholds</h4>
-        <div class="chart-box" id="ch-volt"></div>
-        ${fs.length ? `<div class="callout info"><div class="callout-title">Failsafe events logged</div>
-          ${fs.slice(0, 4).map((e) => `${fmtT(e.t)} · ${esc(e.phase)} · ${esc(e.text)}`).join("<br>")}</div>` : ""}
-      </div>
-      <div class="card chart-box"><h4>Current (A)</h4><div id="ch-curr"></div></div>
-      <h3 class="h3">Power checks</h3>
-      ${checksBlock(a, "power")}
-    `);
+    const runs = b.runs_below_low || [];
+    const s = a.series || {};
+    const hasVolt = hasLine((s.voltage || {}).measured) || hasLine((s.voltage || {}).resting);
+    const hasCurr = hasLine((s.current || {}).amps);
+    const runsTbl = runs.length ? `<h3 class="h3">Low-voltage runs <span class="h3s">threshold BATT_LOW_VOLT ${cfg.BATT_LOW_VOLT != null ? esc(String(cfg.BATT_LOW_VOLT)) + " V" : ""} · timer ${timer != null ? esc(String(timer)) + " s" : "not set"}</span></h3>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Below threshold from</th><th>To</th><th class="num">Duration</th><th class="num">vs timer</th></tr></thead>
+      <tbody>${runs.map((r) => `<tr><td class="mono">${fmtT(r.t0)}</td><td class="mono">${fmtT(r.t1)}</td><td class="num">${fmt(r.dur, 1)} s</td>
+        <td class="num">${timer != null ? (r.dur >= timer ? "≥ " : "< ") + esc(String(timer)) + " s" : "—"}</td></tr>`).join("")}</tbody></table></div>` : "";
+    const fsTbl = fs.length ? `<h3 class="h3">Battery failsafe events</h3>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Time</th><th>Phase</th><th>Logged message</th></tr></thead>
+      <tbody>${fs.map((e) => `<tr><td class="mono">${fmtT(e.t)}</td><td>${esc(e.phase)}</td><td>${esc(e.text)}</td></tr>`).join("")}</tbody></table></div>` : "";
+    return `${secOpen("power", "Power & safety net", "pack voltage, the source the failsafe checks, and the safety net", secStatChip(a, "power"))}
+      ${kpis(
+        [fmt(b.volt_start, 1) + " V", "pack at start"],
+        [fmt(b.volt_min_airborne != null ? b.volt_min_airborne : b.volt_min, 1) + " V", "min in flight", "min overall " + fmt(b.volt_min, 1) + " V"],
+        [b.has_current ? fmt(b.current_max, 1) + " A" : "no current", "peak current", b.has_current ? "mean " + fmt(b.current_mean, 2) + " A" : "not logged"],
+        [fmt(b.mah, 1) + " mAh", "consumed (CurrTot)"],
+        [b.rem_pct_min == null ? "—" : fmt(b.rem_pct_min, 0) + "–" + fmt(b.rem_pct_max, 0) + "%", "reported charge"],
+        [b.monitored || "—", "failsafe monitored source", "BATT_FS_VOLTSRC=" + (b.fs_voltsrc == null ? "—" : b.fs_voltsrc)],
+        [pl ? fmt(pl.value, 1) + " V" : "—", "longest resting-voltage plateau", pl ? fmtT(pl.t0) + " → " + fmtT(pl.t1) + " (" + Math.round(pl.dur) + " s)" : ""])}
+      ${hasVolt ? `<div class="chart-card"><h4>Voltage (V) <span>measured · resting estimate (failsafe source) · thresholds</span></h4><div class="chart-box" id="ch-volt"></div></div>` : ""}
+      ${runsTbl}${fsTbl}
+      ${hasCurr ? `<div class="chart-card"><h4>Current (A)</h4><div class="chart-box" id="ch-curr"></div></div>` : ""}
+      <h3 class="h3">Power checks</h3>${areaChecks(a, "power")}
+    </section>`;
   }
 
-  /* ---------- propulsion ---------- */
+  /* ---------------- propulsion ---------------- */
   function propulsionHtml(a) {
     const m = (a.metrics || {}).motors || {};
     const fin = m.final_pct || [];
-    const rows = fin.map((v, i) => `<tr><td>M${i + 1}</td><td class="num">${fmt(v, 0)}%</td></tr>`).join("");
-    return sec("propulsion", `
-      ${secHead("Propulsion", "motor effort, balance and thrust warnings")}
-      <div class="tiles">
-        ${tile(fmt(m.cruise_pct, 0) + "%", "cruise mean power", "")}
-        ${tile(fmt(m.saturation_s, 1) + " s", "time any motor ≥ 90%", "")}
-        ${tile(String(m.thrust_loss_msgs == null ? "—" : m.thrust_loss_msgs), "thrust-loss warnings", "")}
-        ${tile(String(m.motor_tests == null ? "—" : m.motor_tests), "motor-test starts", "")}
-        ${tile(fmt(m.imbalance_final, 0) + "%", "final motor spread", (m.channels || []).length + " channels")}
-      </div>
-      <div class="card"><h4>Motor power (%) — mean with strongest / weakest band</h4><div class="chart-box" id="ch-motors"></div></div>
-      ${fin.length ? `<h3 class="h3">Final 10 seconds — per motor</h3>
-        <div class="grid2"><div class="card"><div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Motor</th><th class="num">Power</th></tr></thead><tbody>${rows}</tbody></table></div></div>
-        <div class="card"><h4>Reading</h4><p class="small muted">When motors split (some pinned high, some collapsed) the aircraft is out of thrust reserve — see the checks below.</p></div></div>` : ""}
-      <h3 class="h3">Propulsion checks</h3>
-      ${checksBlock(a, "propulsion")}
-    `);
+    const s = a.series || {};
+    const hasMotors = hasLine((s.motors || {}).mean);
+    const bars = fin.length ? `<div class="motor-bars">${fin.map((v, i) => `
+      <div class="mbar"><span class="mbar-name">M${i + 1}</span>
+        <div class="mbar-track"><div class="mbar-fill" style="width:${Math.max(0, Math.min(100, v))}%"></div></div>
+        <span class="mbar-val">${fmt(v, 0)}%</span></div>`).join("")}</div>` : "";
+    return `${secOpen("propulsion", "Propulsion", "motor effort, balance and thrust warnings", secStatChip(a, "propulsion"))}
+      ${kpis(
+        [fmt(m.cruise_pct, 0) + "%", "cruise mean power"],
+        [fmt(m.saturation_s, 1) + " s", "time any motor ≥ 90%"],
+        [String(m.thrust_loss_msgs == null ? "—" : m.thrust_loss_msgs), "thrust-loss warnings"],
+        [String(m.motor_tests == null ? "—" : m.motor_tests), "motor-test starts"],
+        [fmt(m.imbalance_final, 0) + "%", "final motor spread", (m.channels || []).length + " channels"])}
+      ${hasMotors ? `<div class="chart-card"><h4>Motor power (%) <span>mean with strongest / weakest motor</span></h4><div class="chart-box" id="ch-motors"></div></div>` : ""}
+      ${bars ? `<h3 class="h3">Final 10 seconds — per motor</h3><div class="chart-card">${bars}</div>` : ""}
+      <h3 class="h3">Propulsion checks</h3>${areaChecks(a, "propulsion")}
+    </section>`;
   }
 
-  /* ---------- vibration ---------- */
+  /* ---------------- vibration ---------------- */
   function vibrationHtml(a) {
     const v = (a.metrics || {}).vibe || {};
     const per = v.per_imu || {};
     const mf = v.max_flight_z || {};
     const pz = v.peak_z || {};
     const cd = v.clip_delta || {};
-    const cf = v.clip_first || {};
     const keys = Object.keys(per).sort();
-    const rows = keys.map((k) => `<tr><td>IMU ${esc(k)}</td>
+    const s = a.series || {};
+    const hasVibe = s.vibe && Object.keys(s.vibe).length;
+    const rows = keys.map((k) => `<tr><td><b>IMU ${esc(k)}</b></td>
       <td class="num">${fmt((per[k] || {}).mean_z, 1)}</td><td class="num">${fmt(mf[k], 1)}</td>
       <td class="num">${fmt(pz[k], 1)}</td><td class="num">${fmtInt(cd[k] || 0)}</td></tr>`).join("");
     const ekf = (a.metrics || {}).ekf || {};
-    return sec("vibration", `
-      ${secHead("Vibration & EKF", "IMU vibration, clipping, and estimator stability")}
-      <div class="tiles">
-        ${tile(String(ekf.lane_switches == null ? "—" : ekf.lane_switches), "EKF lane switches", "")}
-        ${tile(String(ekf.failsafe_events == null ? "—" : ekf.failsafe_events), "EKF failsafe indications", "")}
-        ${tile(fmtT(v.peak_t || 0), "global VIBE peak time", "before impact: " + fmt(v.peak_z && Object.values(v.peak_z).length ? Math.max.apply(null, Object.values(v.peak_z)) : null, 1) + " m/s²")}
-      </div>
-      <div class="card"><h4>VIBE Z per IMU (m/s²)</h4><div class="chart-box" id="ch-vibe"></div></div>
+    return `${secOpen("vibration", "Vibration & EKF", "IMU vibration, clipping, and estimator stability", secStatChip(a, "vibration"))}
+      ${kpis(
+        [String(ekf.lane_switches == null ? "—" : ekf.lane_switches), "EKF lane switches"],
+        [String(ekf.failsafe_events == null ? "—" : ekf.failsafe_events), "EKF failsafe indications"],
+        [fmtT(v.peak_t || 0), "global VIBE peak time", v.peak_z ? "peak " + fmt(Math.max.apply(null, Object.values(v.peak_z).map((x) => x || 0)), 1) + " m/s²" : ""])}
+      ${hasVibe ? `<div class="chart-card"><h4>VIBE Z per IMU (m/s²) <span>30 = concern, 60 = fail</span></h4><div class="chart-box" id="ch-vibe"></div></div>` : ""}
       ${keys.length ? `<h3 class="h3">Per-IMU summary</h3>
-        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>IMU</th><th class="num">mean Z</th><th class="num">max Z in flight</th><th class="num">peak Z</th><th class="num">clip counter</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
-      <h3 class="h3">Vibration & EKF checks</h3>
-      ${checksBlock(a, "vibration")}
-    `);
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>IMU</th><th class="num">mean Z</th><th class="num">max Z in flight</th><th class="num">peak Z</th><th class="num">clip counter Δ</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+      <h3 class="h3">Vibration & EKF checks</h3>${areaChecks(a, "vibration")}
+    </section>`;
   }
 
-  /* ---------- attitude ---------- */
+  /* ---------------- attitude ---------------- */
   function attitudeHtml(a) {
     const at = (a.metrics || {}).attitude || {};
     const fl = at.flight || {};
     const rest = at.rest;
-    return sec("attitude", `
-      ${secHead("Attitude", "tilt, heading and how the aircraft came to rest")}
-      <div class="tiles">
-        ${tile(fmt(fl.roll_mean, 1) + "° ±" + fmt(fl.roll_std, 1), "roll mean ± std", "")}
-        ${tile(fmt(fl.pitch_mean, 1) + "° ±" + fmt(fl.pitch_std, 1), "pitch mean ± std", "")}
-        ${tile(fmt(fl.tilt_max, 0) + "°", "max tilt in flight", "")}
-        ${tile(fmt(fl.yaw_mean, 0) + "° ±" + fmt(fl.yaw_std, 1), "heading mean ± std", "")}
-        ${tile(rest ? `${fmt(rest.roll, 1)}° / ${fmt(rest.pitch, 1)}°` : "—", "rest pose roll / pitch", rest ? "yaw " + fmt(rest.yaw, 0) + "°, σ " + fmt(rest.std, 2) + "°" : "no rest period")}
-      </div>
-      <div class="card"><h4>Roll and pitch (°)</h4><div class="chart-box" id="ch-att"></div></div>
-      <h3 class="h3">Attitude checks</h3>
-      ${checksBlock(a, "attitude")}
-    `);
+    const s = a.series || {};
+    const att = s.att || {};
+    const hasAtt = hasLine(att.roll) || hasLine(att.pitch);
+    return `${secOpen("attitude", "Attitude", "tilt, heading and how the aircraft came to rest", secStatChip(a, "attitude"))}
+      ${kpis(
+        [fmt(fl.roll_mean, 1) + "° ±" + fmt(fl.roll_std, 1), "roll mean ± std"],
+        [fmt(fl.pitch_mean, 1) + "° ±" + fmt(fl.pitch_std, 1), "pitch mean ± std"],
+        [fmt(fl.tilt_max, 0) + "°", "max tilt in flight"],
+        [fmt(fl.yaw_mean, 0) + "° ±" + fmt(fl.yaw_std, 1), "heading mean ± std"],
+        [rest ? `${fmt(rest.roll, 1)}° / ${fmt(rest.pitch, 1)}°` : "—", "rest pose roll / pitch", rest ? "yaw " + fmt(rest.yaw, 0) + "°, σ " + fmt(rest.std, 2) + "°" : "no rest period"])}
+      ${hasAtt ? `<div class="chart-card"><h4>Roll and pitch (°)</h4><div class="chart-box" id="ch-att"></div></div>` : ""}
+      <h3 class="h3">Attitude checks</h3>${areaChecks(a, "attitude")}
+    </section>`;
   }
 
-  /* ---------- events ---------- */
+  /* ---------------- events ---------------- */
+  function isHighlight(e) {
+    if (e.kind === "mode" || e.kind === "arm") return true;
+    if (e.severity === "failsafe") return true;
+    if (e.kind === "err") return !String(e.code || "").startsWith("EKF_PRIMARY");
+    if (e.kind === "msg") return /fail|crash|thrust|glitch|prearm|disarm|critical|low /i.test(e.text || "");
+    return false;
+  }
+
   function eventsHtml(a) {
     const evs = a.events || [];
     const kindLabel = { mode: "MODE", ev: "EV", err: "ERR", msg: "MSG", arm: "ARM", ver: "VER" };
-    const rows = evs.map((e) => `<tr data-kind="${esc(e.kind)}" class="sev-${esc(e.severity)}">
-      <td class="mono">${fmtT(e.t)}</td><td><span class="ev-kind">${kindLabel[e.kind] || esc(e.kind).toUpperCase()}</span></td>
-      <td class="ev-text">${esc(e.text)}</td><td>${esc(e.severity)}</td></tr>`).join("");
-    return sec("events", `
-      ${secHead("Events", "every decoded MODE, EV, ERR and MSG record — " + evs.length + " in this log")}
-      <div class="ev-filters">
-        <button class="fchip active" data-f="all">All</button>
-        <button class="fchip" data-f="mode">Modes</button>
-        <button class="fchip" data-f="ev,arm,ver">Events</button>
-        <button class="fchip" data-f="err">Errors</button>
-        <button class="fchip" data-f="msg">Messages</button>
+    const rows = evs.map((e) => `<tr data-kind="${esc(e.kind)}" data-hl="${isHighlight(e) ? "1" : "0"}" data-text="${esc(String(e.text || "").toLowerCase())}">
+      <td class="mono">${fmtT(e.t)}</td><td><span class="evkind k-${esc(e.kind)}">${kindLabel[e.kind] || esc(String(e.kind).toUpperCase())}</span></td>
+      <td class="ev-text sev-${esc(e.severity)}">${esc(e.text)}</td></tr>`).join("");
+    return `${secOpen("events", "Events", `every decoded MODE, EV, ERR and MSG record — ${evs.length} in this log`, "")}
+      <div class="events-tools">
+        <div class="esearch"><input id="ev-search" type="search" placeholder="Search events…" aria-label="Search events" value="${esc(state.eventsState.q)}"></div>
+        <div class="fchips" id="ev-chips">
+          <button class="fchip ${state.eventsState.filter === "all" ? "active" : ""}" data-f="all">All</button>
+          <button class="fchip ${state.eventsState.filter === "mode" ? "active" : ""}" data-f="mode">Modes</button>
+          <button class="fchip ${state.eventsState.filter === "ev,arm,ver" ? "active" : ""}" data-f="ev,arm,ver">Events</button>
+          <button class="fchip ${state.eventsState.filter === "err" ? "active" : ""}" data-f="err">Errors</button>
+          <button class="fchip ${state.eventsState.filter === "msg" ? "active" : ""}" data-f="msg">Messages</button>
+        </div>
+        <span class="ev-count muted small" id="ev-count"></span>
       </div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Time</th><th>Kind</th><th>Event</th><th>Severity</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="4" class="empty">No events logged.</td></tr>`}</tbody></table></div>
-    `);
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Time</th><th>Kind</th><th>Event</th></tr></thead>
+        <tbody id="ev-body">${rows || `<tr><td colspan="3" class="empty">No events logged.</td></tr>`}</tbody></table></div>
+      <div class="ev-more"><button class="btn btn-line" id="ev-toggle"></button></div>
+    </section>`;
   }
 
-  /* ---------- integrity ---------- */
+  function applyEvents() {
+    const body = $("#ev-body");
+    if (!body) return;
+    const st = state.eventsState;
+    const rows = $$("tr[data-kind]", body);
+    const q = st.q.trim().toLowerCase();
+    let shown = 0;
+    let hl = 0;
+    rows.forEach((r) => {
+      const kind = r.getAttribute("data-kind") || "";
+      if (r.getAttribute("data-hl") === "1") hl++;
+      const kindOk = st.filter === "all" || st.filter.split(",").includes(kind);
+      const qOk = !q || (r.getAttribute("data-text") || "").includes(q);
+      const hlOk = st.expanded || Boolean(q) || r.getAttribute("data-hl") === "1";
+      const vis = kindOk && qOk && hlOk;
+      r.classList.toggle("hidden", !vis);
+      if (vis) shown++;
+    });
+    const cnt = $("#ev-count");
+    if (cnt) cnt.textContent = `${shown} of ${rows.length} shown`;
+    const btn = $("#ev-toggle");
+    if (btn) {
+      btn.classList.toggle("hidden", Boolean(q) || rows.length <= hl);
+      btn.textContent = st.expanded ? `Show highlights only (${hl} of ${rows.length})` : `Show all ${rows.length} events`;
+    }
+  }
+
+  /* ---------------- integrity ---------------- */
   function integrityHtml(a) {
-    return sec("integrity", `
-      ${secHead("Integrity", "recording continuity and independent cross-checks")}
-      ${checksBlock(a, "integrity")}
-    `);
+    return `${secOpen("integrity", "Integrity", "recording continuity and independent cross-checks", secStatChip(a, "integrity"))}
+      ${areaChecks(a, "integrity")}
+    </section>`;
   }
 
-  /* ---------- checks & fixes ---------- */
-  function fixesHtml(a) {
-    const fixes = a.fixes || [];
-    const fx = fixes.length ? `<div class="fixes-list">${fixes.map((f) => `
-      <div class="fix prio-${esc(String(f.priority).toLowerCase())}">
-        <div class="fix-title"><span class="prio prio-${esc(String(f.priority).toLowerCase())}">${esc(f.priority)}</span>${esc(f.title)}
-          <span class="check-id">${esc(f.from || "")}</span></div>
-        <div class="fix-detail">${esc(f.detail)}</div>
-      </div>`).join("")}</div>` : `<div class="empty">No fixes suggested — no check failed.</div>`;
-    const groups = (a.scorecard || []).map((s) => {
-      const items = checksOfGroup(a, s.group);
-      if (!items.length) return "";
-      return `<div class="group-head"><h3>${esc(s.title)}</h3>${chip(s.status)}</div><div class="checks">${items.map(checkRow).join("")}</div>`;
+  /* ---------------- all checks ---------------- */
+  function allchecksHtml(a) {
+    const all = a.checks || [];
+    const counts = { ALL: all.length, FAIL: 0, CAUTION: 0, UNKNOWN: 0, PASS: 0 };
+    all.forEach((c) => { counts[c.status] = (counts[c.status] || 0) + 1; });
+    const labels = { ALL: "All", FAIL: "Fail", CAUTION: "Caution", UNKNOWN: "Unknown", PASS: "Pass" };
+    const chips = ["ALL", "FAIL", "CAUTION", "UNKNOWN", "PASS"].map((s) =>
+      `<button class="fchip ${state.checksFilter === s ? "active" : ""}" data-cf="${s}">${labels[s]} ${counts[s]}</button>`).join("");
+    const rows = all.map((c) => {
+      const st = String(c.status || "UNKNOWN").toLowerCase();
+      const soft = (st === "pass" || st === "unknown") ? ' data-soft="1"' : "";
+      const ev = (c.evidence || []).length ? `<ul class="ac-ev">${c.evidence.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : "";
+      return `<details class="acheck" data-status="${esc(c.status)}" data-check-id="${esc(c.id)}"${soft}>
+        <summary>${chip(c.status)}<span class="ac-title">${esc(c.title)}</span><span class="ac-id">${esc(c.id)}</span>
+          <span class="ac-sum">${esc(c.summary)}</span></summary>${ev}</details>`;
     }).join("");
-    return sec("fixes", `
-      ${secHead("Checks & Fixes", "every check with its evidence, then the ranked fixes")}
-      <h3 class="h3">Fixes — ranked</h3>
-      ${fx}
-      <h3 class="h3">All checks by area</h3>
-      ${groups || `<div class="empty">No checks recorded.</div>`}
-    `);
+    return `${secOpen("allchecks", "All checks", "every rule evaluated against this log — expand a row for the evidence", "")}
+      <div class="fchips" id="ac-chips">${chips}</div>
+      <div class="achecks" id="ac-list">${rows}</div>
+    </section>`;
   }
 
-  /* ---------- appendix ---------- */
+  function applyChecksFilter() {
+    const list = $("#ac-list");
+    if (!list) return;
+    const f = state.checksFilter;
+    $$(".acheck", list).forEach((d) => {
+      const vis = f === "ALL" || d.getAttribute("data-status") === f;
+      d.classList.toggle("hidden", !vis);
+    });
+  }
+
+  /* ---------------- appendix ---------------- */
   function appendixHtml(a) {
     const id = a.identity || {};
     const f = a.file || {};
     const params = ((a.config || {}).relevant) || {};
     const pkeys = Object.keys(params);
-    const counts = Object.entries(id.record_counts || {}).sort((x, y) => y[1] - x[1]).slice(0, 26);
+    const counts = Object.entries(id.record_counts || {}).sort((x, y) => y[1] - x[1]).slice(0, 30);
     const kv = [
       ["Firmware", id.firmware], ["Board", id.board], ["Frame", id.frame], ["Vehicle profile", id.profile],
       ["UTC start", id.utc_start], ["UTC end", id.utc_end], ["UTC source", id.utc_source],
@@ -662,101 +984,288 @@
       ["Boot banners", String(id.boot_banners)], ["Timer resets", String(id.timer_resets)],
       ["File size", fmtBytes(f.size)], ["SHA-256", f.sha256], ["Analysed", f.analysed_at],
     ];
-    return sec("appendix", `
-      ${secHead("Appendix", "aircraft identity, parameters, record counts and method")}
-      <dl class="kv card">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v == null ? "—" : v)}</dd>`).join("")}</dl>
-      <div class="card" style="margin-top:12px">
-        <details><summary>Relevant parameters (${pkeys.length})</summary>
-          <div class="params">${pkeys.map((k) => `<span><b>${esc(k)}</b>=${esc(params[k])}</span>`).join("")}</div>
-        </details>
-      </div>
-      <h3 class="h3">Message types decoded</h3>
-      <div class="chips-row">${counts.map(([k, v]) => `<span>${esc(k)} ${fmtInt(v)}</span>`).join("")}</div>
+    return `${secOpen("appendix", "Appendix", "aircraft identity, parameters, record counts and method", "")}
+      <dl class="kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v == null ? "—" : v)}</dd>`).join("")}</dl>
+      <details class="block"><summary>Relevant parameters (${pkeys.length})</summary>
+        <div class="params">${pkeys.map((k) => `<span><b>${esc(k)}</b>=${esc(params[k])}</span>`).join("")}</div></details>
+      <details class="block"><summary>Message types decoded (${counts.length})</summary>
+        <div class="chips-row" style="margin-top:8px">${counts.map(([k, v]) => `<span>${esc(k)} ${fmtInt(v)}</span>`).join("")}</div></details>
       <h3 class="h3">Method</h3>
-      <p class="small muted">The raw DataFlash log is decoded with pymavlink and re-timed to seconds since the first record. Distances and bearings are computed on a local tangent plane at the launch point; heights come from baro, GPS, EKF and lidar where present; lidar AGL subtracts the at-rest baseline. Motor % uses the configured PWM range. Battery checks follow the source selected by BATT_FS_VOLTSRC (measured vs resting estimate). Every number in this report is measured from the log — nothing is estimated.</p>
-    `);
+      <p class="small muted">The raw DataFlash log is decoded with pymavlink and re-timed to seconds since the first record. Distances and bearings are computed on a local tangent plane at the launch point; heights come from baro, GPS, EKF and lidar where present; lidar AGL subtracts the at-rest baseline. Motor % uses the configured PWM range. Battery checks follow the source selected by BATT_FS_VOLTSRC (measured vs resting estimate). Every number is measured from the log — nothing is estimated.</p>
+    </section>`;
   }
 
   /* ---------------- charts ---------------- */
-  function lineOf(s) { return s ? { t: s.t || [], v: s.v || [] } : null; }
-
   function drawCharts(a) {
     const s = a.series || {};
     const markers = a.markers || [];
-    const mk = (kinds) => markers.filter((m) => !kinds || kinds.indexOf(m.kind) >= 0);
-    const alt = s.alt || {};
-    const chart = (id, spec) => { const el = document.getElementById(id); if (el) window.FLChart.line(el, spec); };
+    const mk = (kinds) => markers.filter((m) => kinds.indexOf(m.kind) >= 0);
+    const chart = (id, spec) => { const el = document.getElementById(id); if (el && window.FLChart) window.FLChart.line(el, spec); };
 
+    const alt = s.alt || {};
     const altLines = [];
-    if (alt.baro_amsl) altLines.push(Object.assign(lineOf(alt.baro_amsl), { name: "baro AMSL", color: C.cyan }));
-    if (alt.gps_amsl) altLines.push(Object.assign(lineOf(alt.gps_amsl), { name: "GPS AMSL", color: C.green }));
-    if (alt.lidar_agl) altLines.push(Object.assign(lineOf(alt.lidar_agl), { name: "lidar AGL", color: C.amber }));
-    chart("ch-alt", { lines: altLines, markers: mk(["takeoff", "impact", "crash_disarm"]), height: 240, label: "Altitude chart" });
+    if (hasLine(alt.baro_amsl)) altLines.push(Object.assign(lineSrc(alt.baro_amsl), { name: "baro AMSL", color: C.brand }));
+    if (hasLine(alt.gps_amsl)) altLines.push(Object.assign(lineSrc(alt.gps_amsl), { name: "GPS AMSL", color: C.green }));
+    if (hasLine(alt.lidar_agl)) altLines.push(Object.assign(lineSrc(alt.lidar_agl), { name: "lidar AGL", color: C.teal }));
+    if (altLines.length) chart("ch-alt", { lines: altLines, markers: mk(["takeoff", "impact", "crash_disarm"]), height: 250, label: "Altitude chart" });
 
     const sp = s.speed || {};
     const spLines = [];
-    if (sp.ground) spLines.push(Object.assign(lineOf(sp.ground), { name: "ground speed", color: C.cyan }));
-    if (sp.vertical) spLines.push(Object.assign(lineOf(sp.vertical), { name: "vertical speed (down +)", color: C.violet }));
-    chart("ch-speed", { lines: spLines, markers: mk(["takeoff", "impact"]), height: 200, label: "Speed chart" });
+    if (hasLine(sp.ground)) spLines.push(Object.assign(lineSrc(sp.ground), { name: "ground speed", color: C.teal }));
+    if (hasLine(sp.vertical)) spLines.push(Object.assign(lineSrc(sp.vertical), { name: "vertical speed (down +)", color: C.violet }));
+    if (spLines.length) chart("ch-speed", { lines: spLines, markers: mk(["takeoff", "impact"]), height: 210, label: "Speed chart" });
 
     const gp = s.gps || {};
-    if (gp.nsats) chart("ch-nsats", { lines: [Object.assign(lineOf(gp.nsats), { name: "satellites", color: C.cyan })], height: 190 });
-    if (gp.hdop) chart("ch-hdop", { lines: [Object.assign(lineOf(gp.hdop), { name: "HDOP", color: C.amber })], height: 190 });
+    if (hasLine(gp.nsats)) chart("ch-nsats", { lines: [Object.assign(lineSrc(gp.nsats), { name: "satellites", color: C.teal })], height: 190, label: "Satellites chart" });
+    if (hasLine(gp.hdop)) chart("ch-hdop", { lines: [Object.assign(lineSrc(gp.hdop), { name: "HDOP", color: C.amber })], height: 190, label: "HDOP chart" });
 
     const v = s.voltage || {};
     const cfg = ((a.config || {}).relevant) || {};
     const vLines = [];
-    if (v.measured) vLines.push(Object.assign(lineOf(v.measured), { name: "measured", color: C.cyan }));
-    if (v.resting) vLines.push(Object.assign(lineOf(v.resting), { name: "resting estimate (failsafe source)", color: C.slate, dash: "5 4" }));
+    if (hasLine(v.measured)) vLines.push(Object.assign(lineSrc(v.measured), { name: "measured", color: C.brand }));
+    if (hasLine(v.resting)) vLines.push(Object.assign(lineSrc(v.resting), { name: "resting estimate (failsafe source)", color: C.gray, dash: "6 5" }));
     const thr = [];
     if (isNum(cfg.BATT_LOW_VOLT) && cfg.BATT_LOW_VOLT > 0) thr.push({ y: cfg.BATT_LOW_VOLT, label: "low " + cfg.BATT_LOW_VOLT + " V", color: C.amber });
     if (isNum(cfg.BATT_CRT_VOLT) && cfg.BATT_CRT_VOLT > 0) thr.push({ y: cfg.BATT_CRT_VOLT, label: "critical " + cfg.BATT_CRT_VOLT + " V", color: C.red });
-    chart("ch-volt", { lines: vLines, thresholds: thr, height: 220, label: "Voltage chart" });
+    if (vLines.length) chart("ch-volt", { lines: vLines, thresholds: thr, height: 240, label: "Voltage chart" });
 
     const cur = s.current || {};
-    if (cur.amps) chart("ch-curr", { lines: [Object.assign(lineOf(cur.amps), { name: "current", color: C.violet })], height: 170 });
+    if (hasLine(cur.amps)) chart("ch-curr", { lines: [Object.assign(lineSrc(cur.amps), { name: "current", color: C.violet })], height: 170, label: "Current chart" });
 
     const mo = s.motors || {};
     const mLines = [];
-    if (mo.max) mLines.push(Object.assign(lineOf(mo.max), { name: "strongest", color: "#2E6570", width: 1.4 }));
-    if (mo.mean) mLines.push(Object.assign(lineOf(mo.mean), { name: "mean", color: C.cyan, width: 2.2 }));
-    if (mo.min) mLines.push(Object.assign(lineOf(mo.min), { name: "weakest", color: "#7A5A2A", width: 1.4 }));
-    chart("ch-motors", { lines: mLines, height: 200, label: "Motor power chart" });
+    if (hasLine(mo.max)) mLines.push(Object.assign(lineSrc(mo.max), { name: "strongest", color: "#F7B57E", width: 1.5 }));
+    if (hasLine(mo.mean)) mLines.push(Object.assign(lineSrc(mo.mean), { name: "mean", color: C.brand, width: 2.2 }));
+    if (hasLine(mo.min)) mLines.push(Object.assign(lineSrc(mo.min), { name: "weakest", color: C.gray, width: 1.5 }));
+    if (mLines.length) chart("ch-motors", { lines: mLines, height: 200, label: "Motor power chart" });
 
     const vb = s.vibe || {};
-    const vbLines = Object.keys(vb).sort().map((k, i) =>
-      Object.assign(lineOf(vb[k]), { name: k.replace("imu", "IMU "), color: [C.cyan, C.amber, C.violet, C.green][i % 4] }));
-    if (vbLines.length) chart("ch-vibe", { lines: vbLines, thresholds: [{ y: 30, label: "30 concern", color: C.amber }, { y: 60, label: "60 fail", color: C.red }], height: 200, label: "Vibration chart" });
+    const vKeys = Object.keys(vb).sort();
+    const vbLines = vKeys.map((k, i) => Object.assign(lineSrc(vb[k]), {
+      name: k.replace("imu", "IMU "), color: [C.brand, C.teal, C.violet, C.green][i % 4],
+    }));
+    if (vbLines.length) chart("ch-vibe", {
+      lines: vbLines, height: 200, label: "Vibration chart",
+      thresholds: [{ y: 30, label: "30 concern", color: C.amber }, { y: 60, label: "60 fail", color: C.red }],
+    });
 
-    const at = s.att || {};
+    const att = s.att || {};
     const aLines = [];
-    if (at.roll) aLines.push(Object.assign(lineOf(at.roll), { name: "roll", color: C.cyan }));
-    if (at.pitch) aLines.push(Object.assign(lineOf(at.pitch), { name: "pitch", color: C.amber }));
-    chart("ch-att", { lines: aLines, height: 200, label: "Attitude chart" });
+    if (hasLine(att.roll)) aLines.push(Object.assign(lineSrc(att.roll), { name: "roll", color: C.brand }));
+    if (hasLine(att.pitch)) aLines.push(Object.assign(lineSrc(att.pitch), { name: "pitch", color: C.teal }));
+    if (aLines.length) chart("ch-att", { lines: aLines, height: 200, label: "Attitude chart" });
+  }
+
+  /* ---------------- interactions ---------------- */
+  function bindAnalysis(a) {
+    $$("[data-goto]").forEach((el) => {
+      el.onclick = () => {
+        const sec = el.getAttribute("data-goto");
+        const cid = el.getAttribute("data-check");
+        gotoSection(sec);
+        if (cid) flashCheck(cid);
+      };
+    });
+
+    // events
+    const chips = $$("#ev-chips .fchip");
+    chips.forEach((ch) => {
+      ch.onclick = () => {
+        chips.forEach((x) => x.classList.remove("active"));
+        ch.classList.add("active");
+        state.eventsState.filter = ch.getAttribute("data-f");
+        applyEvents();
+      };
+    });
+    const evSearch = $("#ev-search");
+    if (evSearch) evSearch.oninput = () => { state.eventsState.q = evSearch.value; applyEvents(); };
+    const evToggle = $("#ev-toggle");
+    if (evToggle) evToggle.onclick = () => { state.eventsState.expanded = !state.eventsState.expanded; applyEvents(); };
+    applyEvents();
+
+    // all checks
+    const acChips = $$("#ac-chips .fchip");
+    acChips.forEach((ch) => {
+      ch.onclick = () => {
+        acChips.forEach((x) => x.classList.remove("active"));
+        ch.classList.add("active");
+        state.checksFilter = ch.getAttribute("data-cf");
+        applyChecksFilter();
+      };
+    });
+    if (state.checksFilter !== "all") applyChecksFilter();
+  }
+
+  function flashCheck(id) {
+    setTimeout(() => {
+      const rows = $$(`[data-check-id="${(window.CSS && CSS.escape) ? CSS.escape(id) : id}"]`);
+      if (!rows.length) return;
+      const first = rows[0];
+      if (first.tagName === "DETAILS") first.open = true;
+      let d = first.closest("details");
+      while (d) { d.open = true; d = d.parentElement ? d.parentElement.closest("details") : null; }
+      first.scrollIntoView({ behavior: "smooth", block: "center" });
+      first.classList.remove("flash");
+      void first.offsetWidth;
+      first.classList.add("flash");
+    }, 420);
+  }
+
+  /* ---------------- search palette ---------------- */
+  function closeSearch() {
+    const p = $("#search-panel");
+    if (p) p.classList.add("hidden");
+    state.searchResults = [];
+    state.searchSel = -1;
+  }
+  function openSearch(q) {
+    const panel = $("#search-panel");
+    const inp = $("#search");
+    if (!panel) return;
+    const a = state.analysis;
+    if (!a) { closeSearch(); return; }
+    q = (q || "").trim().toLowerCase();
+    if (!q) { closeSearch(); return; }
+    const res = [];
+    SECTIONS.forEach((s) => {
+      if (s.label.toLowerCase().includes(q) || s.id.includes(q)) res.push({ type: "section", sec: s.id, icon: s.icon, title: s.label, sub: "Jump to section" });
+    });
+    (a.checks || []).forEach((c) => {
+      if ((c.id + " " + c.title + " " + c.summary).toLowerCase().includes(q)) {
+        res.push({ type: "check", sec: GROUP_SECTION[c.group] || "allchecks", check: c.id, status: c.status, title: c.title, sub: c.summary });
+      }
+    });
+    (a.events || []).forEach((e) => {
+      if (res.length < 40 && String(e.text || "").toLowerCase().includes(q)) {
+        res.push({ type: "event", sec: "events", q: q, title: e.text, sub: "t " + fmtT(e.t) + " · " + e.kind });
+      }
+    });
+    state.searchResults = res.slice(0, 14);
+    state.searchSel = state.searchResults.length ? 0 : -1;
+    if (!state.searchResults.length) {
+      panel.innerHTML = `<div class="sp-empty">No matches for “${esc(q)}”.</div>`;
+    } else {
+      let html = "";
+      let lastType = "";
+      state.searchResults.forEach((r, i) => {
+        if (r.type !== lastType) {
+          lastType = r.type;
+          html += `<div class="sp-group">${r.type === "section" ? "Sections" : r.type === "check" ? "Checks" : "Events"}</div>`;
+        }
+        const ic = r.type === "section" ? `<span class="sp-ic">${IC[r.icon] || ""}</span>`
+          : r.type === "check" ? `<span class="sp-ic st-${String(r.status).toLowerCase()}">${STATUS_ICON[r.status] || "·"}</span>`
+          : `<span class="sp-ic">${IC.events}</span>`;
+        html += `<div class="sp-item ${i === state.searchSel ? "sel" : ""}" data-i="${i}" role="option">${ic}
+          <div class="sp-body"><div class="sp-title">${esc(r.title)}</div><div class="sp-sub">${esc(r.sub || "")}</div></div></div>`;
+      });
+      panel.innerHTML = html;
+    }
+    panel.classList.remove("hidden");
+    $$(".sp-item", panel).forEach((it) => { it.onclick = () => pickSearch(Number(it.getAttribute("data-i"))); });
+    if (inp) inp.setAttribute("aria-expanded", "true");
+  }
+  function pickSearch(i) {
+    const r = state.searchResults[i];
+    if (!r) return;
+    closeSearch();
+    const inp = $("#search");
+    if (inp) inp.value = "";
+    if (r.type === "section") gotoSection(r.sec);
+    else if (r.type === "check") { gotoSection(r.sec); flashCheck(r.check); }
+    else if (r.type === "event") {
+      state.eventsState.q = r.q;
+      state.eventsState.expanded = true;
+      state.eventsState.filter = "all";
+      const evSearch = $("#ev-search");
+      if (evSearch) evSearch.value = r.q;
+      $$("#ev-chips .fchip").forEach((x) => x.classList.toggle("active", x.getAttribute("data-f") === "all"));
+      applyEvents();
+      gotoSection("events");
+    }
+  }
+
+  function initSearch() {
+    const inp = $("#search");
+    if (!inp) return;
+    inp.addEventListener("input", () => openSearch(inp.value));
+    inp.addEventListener("focus", () => { if (inp.value.trim()) openSearch(inp.value); });
+    inp.addEventListener("keydown", (e) => {
+      const panel = $("#search-panel");
+      if (!panel || panel.classList.contains("hidden")) return;
+      if (e.key === "Escape") { closeSearch(); inp.blur(); return; }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const n = state.searchResults.length;
+        if (!n) return;
+        state.searchSel = (state.searchSel + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+        $$(".sp-item", panel).forEach((it) => it.classList.toggle("sel", Number(it.getAttribute("data-i")) === state.searchSel));
+        return;
+      }
+      if (e.key === "Enter") { e.preventDefault(); pickSearch(state.searchSel >= 0 ? state.searchSel : 0); }
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest || !e.target.closest("#search-wrap")) closeSearch();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "/" && state.analysis && !(e.target && /input|textarea/i.test(e.target.tagName))) {
+        e.preventDefault(); inp.focus(); inp.select();
+      }
+    });
   }
 
   /* ---------------- toast ---------------- */
   let toastTimer = null;
   function toast(msg) {
     const t = $("#toast");
+    if (!t) return;
     t.textContent = msg;
     t.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
   }
 
-  /* ---------------- boot ---------------- */
-  $("#file-input").addEventListener("change", (e) => {
-    const f = e.target.files && e.target.files[0];
-    e.target.value = "";
-    if (f) uploadFile(f);
-  });
-  document.addEventListener("dragover", (e) => { if (state.analysis === null) e.preventDefault(); });
-  document.addEventListener("drop", (e) => {
-    if (state.analysis !== null) return;
-    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f) { e.preventDefault(); uploadFile(f); }
-  });
+  /* ---------------- global drag & scroll ---------------- */
+  function initGlobal() {
+    const inp = $("#file-input");
+    inp.addEventListener("change", (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (f) uploadFile(f);
+    });
+    const brand = $("#brand-home");
+    if (brand) brand.onclick = () => { if (state.analysis) goHome(); };
+    let dragDepth = 0;
+    const onHome = () => document.body.dataset.view === "home" && !$(".progress-view");
+    document.addEventListener("dragenter", (e) => {
+      if (!onHome() || !e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+      dragDepth++;
+      document.body.classList.add("dragging");
+    });
+    document.addEventListener("dragover", (e) => { if (document.body.classList.contains("dragging")) e.preventDefault(); });
+    document.addEventListener("dragleave", (e) => {
+      if (!document.body.classList.contains("dragging")) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) document.body.classList.remove("dragging");
+    });
+    document.addEventListener("drop", (e) => {
+      if (!document.body.classList.contains("dragging")) return;
+      e.preventDefault();
+      dragDepth = 0;
+      document.body.classList.remove("dragging");
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) uploadFile(f);
+    });
+    const totop = $("#totop");
+    window.addEventListener("scroll", () => {
+      if (totop) totop.classList.toggle("show", window.scrollY > 700);
+    }, { passive: true });
+    if (totop) totop.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
-  renderHome();
+  /* ---------------- boot ---------------- */
+  initSearch();
+  initGlobal();
+  const initial = parseHash();
+  if (initial) openAnalysis(initial.id, initial.sec);
+  else renderHome();
 })();

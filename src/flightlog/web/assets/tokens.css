@@ -1,26 +1,54 @@
+/* FlightLog design tokens — bright, friendly, Instamart-inspired light theme */
 :root {
-  --bg: #0E1620;
-  --panel: #16212D;
-  --panel-2: #1B2836;
-  --border: #243242;
-  --border-soft: #1D2A38;
-  --ink: #E8EEF4;
-  --muted: #8FA0B0;
-  --faint: #66798B;
-  --cyan: #3FB6C9;
-  --amber: #F2A93B;
-  --red: #E5484D;
-  --green: #3DD68C;
-  --slate: #8FA0B0;
-  --violet: #9B7EDE;
+  --bg: #F5F6F8;
+  --surface: #FFFFFF;
+  --surface-2: #F7F8FA;
+  --surface-3: #F1F3F6;
+  --border: #E6E9EE;
+  --border-soft: #EEF0F4;
+  --border-strong: #D6DAE1;
+  --ink: #1B1F27;
+  --muted: #5C6675;
+  --faint: #8A94A3;
+
+  --brand: #FC8019;
+  --brand-strong: #D96407;
+  --brand-soft: #FFF1E2;
+  --brand-softer: #FFF8F1;
+
+  --green: #0C831F;
+  --green-soft: #E8F7EB;
+  --red: #C92A2A;
+  --red-soft: #FDECEC;
+  --amber: #A15A00;
+  --amber-soft: #FFF3DF;
+  --slate: #5F6B7A;
+  --slate-soft: #EEF1F5;
+  --teal: #0E7C86;
+  --teal-soft: #E3F5F6;
+  --violet: #6C4BD1;
+  --violet-soft: #EFEAFB;
+  --blue: #1C6FD6;
+  --blue-soft: #E8F1FC;
+  --pink: #C2255C;
+  --pink-soft: #FCE9F0;
+
+  --radius-xl: 20px;
+  --radius-lg: 16px;
   --radius: 12px;
-  --radius-sm: 8px;
+  --radius-sm: 9px;
+  --radius-pill: 999px;
+
+  --shadow-sm: 0 1px 2px rgba(20, 24, 33, .05);
+  --shadow: 0 6px 22px rgba(20, 24, 33, .08);
+  --shadow-pop: 0 12px 34px rgba(20, 24, 33, .16);
+
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --shadow: 0 8px 28px rgba(0, 0, 0, .35);
 }
 
-.st-pass { --c: var(--green); }
-.st-caution { --c: var(--amber); }
-.st-fail { --c: var(--red); }
-.st-unknown { --c: var(--slate); }
+/* status tokens — shared by chips, banners, check marks and rail dots */
+.st-pass    { --c: var(--green); --cbg: var(--green-soft); }
+.st-caution { --c: var(--amber); --cbg: var(--amber-soft); }
+.st-fail    { --c: var(--red);   --cbg: var(--red-soft); }
+.st-unknown { --c: var(--slate); --cbg: var(--slate-soft); }

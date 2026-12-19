@@ -1,7 +1,13 @@
-/* Minimal dependency-free SVG line charts for FlightLog. */
+/* Minimal dependency-free SVG line charts for FlightLog (light theme). */
 (function () {
   "use strict";
   const NS = "http://www.w3.org/2000/svg";
+  const GRID = "#EDF0F4";
+  const TICK = "#8B95A3";
+  const MK = {
+    takeoff: "#0C831F", impact: "#C92A2A", fall_start: "#C92A2A",
+    crash_disarm: "#C92A2A", disarm: "#8A94A3",
+  };
 
   function seg(name, attrs) {
     const e = document.createElementNS(NS, name);
@@ -16,10 +22,9 @@
     return m > 0 ? `${m}m${String(r).padStart(2, "0")}s` : `${s}s`;
   }
 
-  function nice(v) {
-    const a = Math.abs(v);
-    if (a >= 100) return 0;
-    if (a >= 10) return 1;
+  function decimals(span) {
+    if (span >= 100) return 0;
+    if (span >= 10) return 1;
     return 2;
   }
 
@@ -27,7 +32,7 @@
     if (!el) return;
     el.innerHTML = "";
     const W = 760;
-    const H = spec.height || 220;
+    const H = spec.height || 230;
     const showLegend = spec.legend !== false;
     const m = { l: 50, r: 14, t: showLegend ? 26 : 12, b: 22 };
 
@@ -58,70 +63,61 @@
     let xmax = Math.max.apply(null, xs);
     let ymin = Math.min.apply(null, ys);
     let ymax = Math.max.apply(null, ys);
-    if (spec.xmin != null) xmin = spec.xmin;
-    if (spec.xmax != null) xmax = spec.xmax;
     if (xmax === xmin) xmax = xmin + 1;
     if (ymax === ymin) { ymax += 1; ymin -= 1; }
-    const padY = (ymax - ymin) * 0.08;
+    const padY = (ymax - ymin) * 0.09;
     ymin -= padY;
     ymax += padY;
-    if (spec.y0 != null) ymin = Math.min(ymin, spec.y0);
 
     const X = (t) => m.l + ((t - xmin) / (xmax - xmin)) * (W - m.l - m.r);
     const Y = (v) => m.t + ((ymax - v) / (ymax - ymin)) * (H - m.t - m.b);
 
     const svg = seg("svg", {
-      viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img",
-      "aria-label": spec.label || "chart",
+      viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": spec.label || "chart",
     });
     svg.style.width = "100%";
     svg.style.height = "auto";
     svg.style.display = "block";
 
-    // y grid + labels
     const nt = 4;
-    const dec = nice((ymax - ymin) / nt);
+    const dec = decimals(ymax - ymin);
     for (let i = 0; i <= nt; i++) {
       const v = ymin + ((ymax - ymin) * i) / nt;
       const y = Y(v);
-      svg.appendChild(seg("line", { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: "#22303F", "stroke-width": 1 }));
-      const tx = seg("text", { x: m.l - 6, y: y + 3, "text-anchor": "end", fill: "#7C8EA0", "font-size": 10 });
+      svg.appendChild(seg("line", { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: GRID, "stroke-width": 1 }));
+      const tx = seg("text", { x: m.l - 6, y: y + 3, "text-anchor": "end", fill: TICK, "font-size": 10 });
       tx.textContent = v.toFixed(dec);
       svg.appendChild(tx);
     }
-    // x ticks
     for (let i = 0; i <= 4; i++) {
       const t = xmin + ((xmax - xmin) * i) / 4;
       const x = X(t);
       const tx = seg("text", {
-        x, y: H - 6, "text-anchor": i === 0 ? "start" : i === 4 ? "end" : "middle",
-        fill: "#7C8EA0", "font-size": 10,
+        x, y: H - 5, "text-anchor": i === 0 ? "start" : i === 4 ? "end" : "middle",
+        fill: TICK, "font-size": 10,
       });
       tx.textContent = fmtT(t);
       svg.appendChild(tx);
     }
-    // thresholds
     (spec.thresholds || []).forEach((th) => {
       const y = Y(th.y);
       if (y < m.t - 2 || y > H - m.b + 2) return;
       svg.appendChild(seg("line", {
-        x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: th.color || "#F2A93B",
-        "stroke-width": 1.2, "stroke-dasharray": "5 4",
+        x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: th.color || "#C97A0A",
+        "stroke-width": 1.3, "stroke-dasharray": "5 4",
       }));
-      const tx = seg("text", { x: W - m.r, y: y - 3, "text-anchor": "end", fill: th.color || "#F2A93B", "font-size": 10 });
+      const tx = seg("text", { x: W - m.r, y: y - 4, "text-anchor": "end", fill: th.color || "#C97A0A", "font-size": 10 });
       tx.textContent = th.label || "";
       svg.appendChild(tx);
     });
-    // event markers
-    const mkColors = { takeoff: "#3DD68C", impact: "#E5484D", fall_start: "#E5484D", crash_disarm: "#E5484D", disarm: "#8FA0B0" };
     const labelled = new Set();
     (spec.markers || []).forEach((mk) => {
       if (mk.t < xmin || mk.t > xmax) return;
-      const col = mkColors[mk.kind] || "#8FA0B0";
+      const col = MK[mk.kind] || "#8A94A3";
       const x = X(mk.t);
       svg.appendChild(seg("line", {
         x1: x, x2: x, y1: m.t, y2: H - m.b, stroke: col, "stroke-width": 1,
-        "stroke-dasharray": "3 4", opacity: 0.75,
+        "stroke-dasharray": "3 4", opacity: 0.7,
       }));
       if (!labelled.has(mk.kind)) {
         labelled.add(mk.kind);
@@ -130,20 +126,16 @@
         svg.appendChild(tx);
       }
     });
-    // data lines
     lines.forEach((l) => {
-      const d = l.pts
-        .map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`)
-        .join(" ");
+      const d = l.pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join(" ");
       const path = seg("path", {
-        d, fill: "none", stroke: l.color || "#3FB6C9", "stroke-width": l.width || 2,
+        d, fill: "none", stroke: l.color || "#FC8019", "stroke-width": l.width || 2,
         "stroke-linejoin": "round", "stroke-linecap": "round",
       });
       if (l.dash) path.setAttribute("stroke-dasharray", l.dash);
       if (l.opacity != null) path.setAttribute("opacity", l.opacity);
       svg.appendChild(path);
     });
-
     el.appendChild(svg);
 
     if (showLegend) {
@@ -152,7 +144,7 @@
       lines.forEach((l) => {
         const it = document.createElement("span");
         it.className = "legend-item";
-        it.innerHTML = `<i style="background:${l.color || "#3FB6C9"}"></i>${l.name || ""}`;
+        it.innerHTML = `<i style="background:${l.color || "#FC8019"}"></i>${l.name || ""}`;
         lg.appendChild(it);
       });
       el.appendChild(lg);
