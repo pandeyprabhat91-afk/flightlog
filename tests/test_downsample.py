@@ -73,7 +73,10 @@ def test_zero_voltr_is_not_emitted_as_resting_line():
         span_s=100.0,
         columns={
             "BAT": {
-                "sec": sec, "Inst": np.zeros(n), "Volt": np.full(n, 50.0), "VoltR": np.zeros(n),
+                "sec": sec,
+                "Inst": np.zeros(n),
+                "Volt": np.full(n, 50.0),
+                "VoltR": np.zeros(n),
             }
         },
     )

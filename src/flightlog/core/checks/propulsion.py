@@ -71,8 +71,8 @@ def imbalance(ctx: Context):
             ev,
         )
     if (imb_c is not None and imb_c > T.MOTOR_IMBALANCE_PCT) or (
-            imb_f is not None and imb_f > T.MOTOR_IMBALANCE_PCT
-        ):
+        imb_f is not None and imb_f > T.MOTOR_IMBALANCE_PCT
+    ):
         return F(
             "propulsion.imbalance",
             G,

@@ -98,8 +98,13 @@ def failsafe_fired(ctx: Context):
     for r in runs_crt:
         if overlaps(r):
             qualifying.append(
-                {"kind": "critical", "t0": r["t0"], "t1": r["t1"], "dur": r["dur"],
-                 "qualified_at": r["t0"]}
+                {
+                    "kind": "critical",
+                    "t0": r["t0"],
+                    "t1": r["t1"],
+                    "dur": r["dur"],
+                    "qualified_at": r["t0"],
+                }
             )
     fs = b.get("failsafe_events") or []
     air_fs = [e for e in fs if e.get("phase") == "airborne"]

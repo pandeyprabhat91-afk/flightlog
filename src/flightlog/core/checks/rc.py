@@ -13,20 +13,49 @@ def receiver_present(ctx: Context):
     move = f"{span:.0f} us span" if span is not None else "no RCIN data"
     ev = [f"RC Protocol: {proto}", f"RCIN channel movement: {move}"]
     if proto is None and span is None:
-        return F("rc.receiver_present", G, "RC receiver present", "UNKNOWN",
-                 "RC protocol / RCIN not logged", ev)
+        return F(
+            "rc.receiver_present",
+            G,
+            "RC receiver present",
+            "UNKNOWN",
+            "RC protocol / RCIN not logged",
+            ev,
+        )
     if proto in (None, "None") and not live:
-        return F("rc.receiver_present", G, "RC receiver present", "FAIL",
-                 "No RC receiver: RC Protocol: None and RC channels never move", ev)
+        return F(
+            "rc.receiver_present",
+            G,
+            "RC receiver present",
+            "FAIL",
+            "No RC receiver: RC Protocol: None and RC channels never move",
+            ev,
+        )
     if proto == "None":
-        return F("rc.receiver_present", G, "RC receiver present", "PASS",
-                 f"RC channels move ({move}) despite the boot banner reading RC Protocol: None", ev)
+        return F(
+            "rc.receiver_present",
+            G,
+            "RC receiver present",
+            "PASS",
+            f"RC channels move ({move}) despite the boot banner reading RC Protocol: None",
+            ev,
+        )
     if live:
-        return F("rc.receiver_present", G, "RC receiver present", "PASS",
-                 f"RC receiver present ({proto}); channels move ({move})", ev)
-    return F("rc.receiver_present", G, "RC receiver present", "UNKNOWN",
-             f"RC protocol logged ({proto}) but RC channels are not logged — live link unconfirmed",
-             ev)
+        return F(
+            "rc.receiver_present",
+            G,
+            "RC receiver present",
+            "PASS",
+            f"RC receiver present ({proto}); channels move ({move})",
+            ev,
+        )
+    return F(
+        "rc.receiver_present",
+        G,
+        "RC receiver present",
+        "UNKNOWN",
+        f"RC protocol logged ({proto}) but RC channels are not logged — live link unconfirmed",
+        ev,
+    )
 
 
 def valid_input(ctx: Context):

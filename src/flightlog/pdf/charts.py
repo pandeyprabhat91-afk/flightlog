@@ -11,7 +11,13 @@ import matplotlib.pyplot as plt  # noqa: E402
 from PIL import Image as PILImage  # noqa: E402
 from reportlab.platypus import Image as RLImage  # noqa: E402
 
+from .fonts import register_matplotlib  # noqa: E402
 from .style import AVAIL_W  # noqa: E402
+
+_FONT_FAMILY = register_matplotlib()
+if _FONT_FAMILY:
+    plt.rcParams["font.family"] = _FONT_FAMILY
+    plt.rcParams["axes.unicode_minus"] = False
 
 PAL = {
     "brand": "#1D7F93",

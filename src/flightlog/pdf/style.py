@@ -6,6 +6,8 @@ from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 
+from . import fonts
+
 BG = colors.HexColor("#F5F7F5")
 PANEL = colors.HexColor("#FFFFFF")
 PANEL_2 = colors.HexColor("#F1F4F2")
@@ -44,12 +46,12 @@ CHART_W = AVAIL_W - 8
 
 
 def make_styles() -> dict[str, ParagraphStyle]:
-    base = ParagraphStyle("body", fontName="Helvetica", fontSize=8.7, leading=12.2, textColor=INK)
+    base = ParagraphStyle("body", fontName=fonts.SANS, fontSize=8.7, leading=12.2, textColor=INK)
     return {
         "kicker": ParagraphStyle(
             "kicker",
             parent=base,
-            fontName="Helvetica-Bold",
+            fontName=fonts.SANS_BOLD,
             fontSize=7.2,
             leading=9,
             textColor=CYAN,
@@ -57,7 +59,7 @@ def make_styles() -> dict[str, ParagraphStyle]:
         "h0": ParagraphStyle(
             "h0",
             parent=base,
-            fontName="Helvetica-Bold",
+            fontName=fonts.SANS_BOLD,
             fontSize=21,
             leading=24,
             textColor=INK,
@@ -68,7 +70,7 @@ def make_styles() -> dict[str, ParagraphStyle]:
         "h2": ParagraphStyle(
             "h2",
             parent=base,
-            fontName="Helvetica-Bold",
+            fontName=fonts.SANS_BOLD,
             fontSize=12.5,
             leading=15,
             textColor=NAVY,
@@ -78,7 +80,7 @@ def make_styles() -> dict[str, ParagraphStyle]:
         "h3": ParagraphStyle(
             "h3",
             parent=base,
-            fontName="Helvetica-Bold",
+            fontName=fonts.SANS_BOLD,
             fontSize=9.0,
             leading=11,
             textColor=CYAN,

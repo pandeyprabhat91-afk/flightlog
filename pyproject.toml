@@ -32,4 +32,4 @@ target-version = "py311"
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.setuptools.package-data]
-flightlog = ["web/assets/*"]
+flightlog = ["web/assets/*", "pdf/fonts/*"]

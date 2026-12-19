@@ -175,12 +175,20 @@ def test_voltage_sag_handles_ctun_fraction():
     volt = 50.0 - 5.0 * thr
     seg = Segments()
     seg.flights = [_flight(1, 0, 120, "landed")]
-    p = make_log(columns={"BAT": {"sec": sec, "Inst": np.zeros_like(sec), "Volt": volt},
-                          "CTUN": {"sec": sec, "ThO": thr}})
+    p = make_log(
+        columns={
+            "BAT": {"sec": sec, "Inst": np.zeros_like(sec), "Volt": volt},
+            "CTUN": {"sec": sec, "ThO": thr},
+        }
+    )
     f = ig.voltage_sag(Context(p=p, seg=seg, m={}))
     assert f.status == "PASS" and "r = -1.00" in f.evidence[0]
-    p2 = make_log(columns={"BAT": {"sec": sec, "Inst": np.zeros_like(sec), "Volt": volt},
-                           "CTUN": {"sec": sec, "ThO": np.full_like(sec, 0.5)}})
+    p2 = make_log(
+        columns={
+            "BAT": {"sec": sec, "Inst": np.zeros_like(sec), "Volt": volt},
+            "CTUN": {"sec": sec, "ThO": np.full_like(sec, 0.5)},
+        }
+    )
     assert ig.voltage_sag(Context(p=p2, seg=seg, m={})).status == "UNKNOWN"
 
 

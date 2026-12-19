@@ -72,3 +72,26 @@ def test_build_pdf_real_log(tmp_path, parsed_logs):
     assert "Top record types" in text
     assert "All checks (" in text
     assert "Aircraft fell" in text or "GPS receiver" in text or "battery safety" in text
+
+
+def test_pdf_embeds_bundled_ofl_fonts(tmp_path):
+    from conftest import make_log
+
+    from flightlog.core.pipeline import analyse_parsed
+
+    pdf, PdfReader = _pdf()
+    a = analyse_parsed(make_log(span_s=0.0))
+    out = tmp_path / "fonts.pdf"
+    pdf.build_pdf(a, str(out))
+    r = PdfReader(str(out))
+    seen = {}
+    for page in r.pages[:2]:
+        res = page.get("/Resources") or {}
+        for f in (res.get("/Font") or {}).values():
+            fo = f.get_object()
+            base = str(fo.get("/BaseFont") or "").split("+")[-1]
+            fd = fo.get("/FontDescriptor")
+            seen[base] = bool(fd and fd.get_object().get("/FontFile2"))
+    assert seen.get("FiraSans-Regular") is True
+    assert seen.get("FiraSans-Bold") is True
+    assert seen.get("IBMPlexMono-Regular") is True

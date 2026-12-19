@@ -139,8 +139,9 @@ def test_upload_too_large_is_rejected_413(tmp_path, monkeypatch):
     try:
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         headers = {
-            "Cookie": "fl_session=tok123", "X-Filename": "big.bin",
-            "Content-Length": str(3 * 1024 ** 3),
+            "Cookie": "fl_session=tok123",
+            "X-Filename": "big.bin",
+            "Content-Length": str(3 * 1024**3),
         }
         c.putrequest("POST", "/api/upload")
         for k, v in headers.items():

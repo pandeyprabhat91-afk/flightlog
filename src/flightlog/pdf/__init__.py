@@ -20,7 +20,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from . import charts
+from . import charts, fonts
 from .style import (
     AMBER,
     AMBER_HEX,
@@ -190,7 +190,7 @@ def _tile(label: str, value: str, st: dict, width: float) -> Table:
     )
     val = Paragraph(
         _esc(value),
-        st["body"].clone("tv", fontName="Helvetica-Bold", fontSize=13, leading=15.5, textColor=INK),
+        st["body"].clone("tv", fontName=fonts.SANS_BOLD, fontSize=13, leading=15.5, textColor=INK),
     )
     t = Table([[lab], [val]], colWidths=[width])
     t.setStyle(
@@ -260,10 +260,10 @@ def _record_page(c, doc, header_right: str) -> None:
     c.setFillColor(BG)
     c.rect(0, 0, PW, PH, fill=1, stroke=0)
     c.setFillColor(CYAN)
-    c.setFont("Helvetica-Bold", 6.8)
+    c.setFont(fonts.SANS_BOLD, 6.8)
     c.drawString(LM, PH - 12.5 * mm, "FLIGHTLOG  ·  FORENSIC FLIGHT-LOG REPORT")
     c.setFillColor(MUTED)
-    c.setFont("Helvetica", 6.8)
+    c.setFont(fonts.SANS, 6.8)
     c.drawRightString(PW - RM, PH - 12.5 * mm, header_right[:110])
     c.setStrokeColor(RULE)
     c.setLineWidth(0.6)
@@ -296,7 +296,7 @@ class _NumberedCanvas(_pdfcanvas.Canvas):
         y = BM - 5.5 * mm
         self.line(LM, y + 3.2 * mm, PW - RM, y + 3.2 * mm)
         self.setFillColor(MUTED)
-        self.setFont("Helvetica", 6.6)
+        self.setFont(fonts.SANS, 6.6)
         self.drawString(LM, y, self._footer_left)
         self.drawRightString(PW - RM, y, f"page {self._pageNumber} of {total}")
         self.restoreState()
@@ -533,7 +533,7 @@ def _cover(a: dict, st: dict, imgs: dict) -> list:
             + _esc(finfo.get("analysed_at") or "")
             + "  ·  FlightLog v"
             + _esc(a.get("engine") or "?"),
-            st["tiny"],
+            st["tiny"].clone("fp", fontName=fonts.MONO, fontSize=6.5, leading=9),
         )
     )
     return story

@@ -14,8 +14,22 @@ from .model import ParsedLog
 
 SELECTED = frozenset(
     {
-        "ATT", "BARO", "BAT", "RCOU", "MOTB", "RCIN", "RCI2", "VIBE", "GPS", "GPA",
-        "POS", "XKF1", "XKF4", "CTUN", "RFND", "RTC",
+        "ATT",
+        "BARO",
+        "BAT",
+        "RCOU",
+        "MOTB",
+        "RCIN",
+        "RCI2",
+        "VIBE",
+        "GPS",
+        "GPA",
+        "POS",
+        "XKF1",
+        "XKF4",
+        "CTUN",
+        "RFND",
+        "RTC",
     }
 )
 

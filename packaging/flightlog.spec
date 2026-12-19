@@ -5,7 +5,10 @@ import os
 from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
-datas = [(os.path.join(ROOT, "src", "flightlog", "web", "assets"), "flightlog/web/assets")]
+datas = [
+    (os.path.join(ROOT, "src", "flightlog", "web", "assets"), "flightlog/web/assets"),
+    (os.path.join(ROOT, "src", "flightlog", "pdf", "fonts"), "flightlog/pdf/fonts"),
+]
 hiddenimports = collect_submodules("pymavlink") + [
     "flightlog.pdf",
     "flightlog.server",

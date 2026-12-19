@@ -264,8 +264,11 @@ def _collect_warnings(p: ParsedLog, seg: Segments) -> list[str]:
     if seg.armed_windows and seg.armed_windows[-1].get("open_at_end"):
         w.append("Recording ends with an armed window still open (log may be cut off)")
     for label, mtype in (
-        ("GPS", "GPS"), ("barometer", "BARO"), ("battery", "BAT"),
-        ("attitude", "ATT"), ("vibration (VIBE)", "VIBE"),
+        ("GPS", "GPS"),
+        ("barometer", "BARO"),
+        ("battery", "BAT"),
+        ("attitude", "ATT"),
+        ("vibration (VIBE)", "VIBE"),
     ):
         if not p.has(mtype):
             w.append(f"{label} not logged — related checks are limited")

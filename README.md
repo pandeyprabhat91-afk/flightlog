@@ -70,13 +70,15 @@ cover with verdict banner and stat tiles, top findings, scorecard and ranked fix
 timeline and flight table, altitude/speed/GPS/voltage/current/motor/vibration/attitude
 charts (matplotlib PNG embedded), checks per group, notable events, and an appendix with
 identity, record counts, all checks and safety-relevant parameters. Built with ReportLab;
-requires the `pdf` extra (`reportlab`, `matplotlib`). Output filename:
-`<logname>_flight_report.pdf`.
+requires the `pdf` extra (`reportlab`, `matplotlib`). Bundled OFL fonts (Fira Sans + IBM Plex
+Mono, licences in `src/flightlog/pdf/fonts/`) are embedded so the report renders identically
+on any machine. Output filename: `<logname>_flight_report.pdf`.
 
 ## Tests and lint
 
 ```bash
 .venv/bin/ruff check src tests
+.venv/bin/ruff format --check src tests
 .venv/bin/pytest -q            # fast tests (synthetic logs), no corpus needed
 .venv/bin/pytest -q -m slow    # golden tests on the five real logs in ../
 ```
@@ -95,7 +97,8 @@ install `.[pdf]` + PyInstaller, build `packaging/flightlog.spec` and write:
 
 Copy the binary anywhere (USB, air-gapped laptop) and run it — no Python install needed.
 It behaves like `flightlog`: opens the browser on launch; `--help` shows `serve`, `analyse`,
-`report`. Startup takes a few seconds while the one-file archive unpacks. Binaries are
+`report`. Startup takes a few seconds while the one-file archive unpacks; the first PDF
+export in a one-file build also takes ~10 s while matplotlib builds its temporary font cache. Binaries are
 unsigned: on macOS right-click → Open the first time; on Windows choose *More info → Run
 anyway* at the SmartScreen prompt. CI workflows: `.github/workflows/test.yml` (lint + fast
 tests on Linux/macOS/Windows) and `.github/workflows/build.yml` (builds all four artifacts
@@ -126,8 +129,6 @@ docs/superpowers/  design spec and implementation plan
 
 ## Known limitations
 
-- The PDF uses the standard Helvetica family (not embedded font files) for portability and
-  small report size.
 - Uploads are limited to the verified ArduCopter log layout; unsupported vehicle profiles
   and missing sensors surface as `UNKNOWN` checks rather than failures.
 - The history store is per-user and not encrypted; delete entries from the home screen to

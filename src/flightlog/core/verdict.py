@@ -117,8 +117,9 @@ def _cause_phrase(fails: list[Finding], caus: list[Finding]) -> str | None:
     return None
 
 
-def headline(findings: list[Finding], score: list[dict], flights: list[dict],
-             metrics: dict | None = None) -> dict:
+def headline(
+    findings: list[Finding], score: list[dict], flights: list[dict], metrics: dict | None = None
+) -> dict:
     verdict = _agg([s["status"] for s in score])
     fails = [f for f in findings if f.status == "FAIL"]
     caus = [f for f in findings if f.status == "CAUTION"]

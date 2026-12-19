@@ -134,13 +134,30 @@ def _descent_log(with_vibe):
         "XKF1": {"sec": sec, "C": np.zeros_like(sec), "VD": vd},
     }
     if with_vibe:
-        cols["VIBE"] = {"sec": np.array([23.5, 24.0, 24.5]), "IMU": np.zeros(3),
-                        "VibeZ": np.array([10.0, 60.0, 8.0])}
+        cols["VIBE"] = {
+            "sec": np.array([23.5, 24.0, 24.5]),
+            "IMU": np.zeros(3),
+            "VibeZ": np.array([10.0, 60.0, 8.0]),
+        }
     events = [
-        {"t": 0.5, "kind": "ev", "name": "ARMED", "code": "EV:10", "text": "ARMED",
-         "severity": "info", "raw": {"Id": 10}},
-        {"t": 40.0, "kind": "ev", "name": "DISARMED", "code": "EV:11", "text": "DISARMED",
-         "severity": "info", "raw": {"Id": 11}},
+        {
+            "t": 0.5,
+            "kind": "ev",
+            "name": "ARMED",
+            "code": "EV:10",
+            "text": "ARMED",
+            "severity": "info",
+            "raw": {"Id": 10},
+        },
+        {
+            "t": 40.0,
+            "kind": "ev",
+            "name": "DISARMED",
+            "code": "EV:11",
+            "text": "DISARMED",
+            "severity": "info",
+            "raw": {"Id": 11},
+        },
     ]
     return make_log(columns=cols, span_s=41.0, events=events)
 

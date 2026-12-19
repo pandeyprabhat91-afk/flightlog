@@ -157,8 +157,12 @@ def voltage_sag(ctx: Context):
     p = ctx.p
     if not p.has("BAT") or p.col("BAT", "Volt") is None or not ctx.flights:
         return F(
-            "integrity.voltage_sag", G, "Voltage sag vs throttle", "UNKNOWN",
-            "Voltage or throttle not available", ["BAT missing or no flight"],
+            "integrity.voltage_sag",
+            G,
+            "Voltage sag vs throttle",
+            "UNKNOWN",
+            "Voltage or throttle not available",
+            ["BAT missing or no flight"],
         )
     bi = p.col("BAT", "Inst")
     mask = (bi == 0) if bi is not None and (bi == 0).any() else np.ones(len(p.sec("BAT")), bool)
@@ -175,8 +179,12 @@ def voltage_sag(ctx: Context):
             tsec, thr = mp
     if thr is None:
         return F(
-            "integrity.voltage_sag", G, "Voltage sag vs throttle", "UNKNOWN",
-            "Throttle not logged", ["CTUN.ThO / RCOU missing"],
+            "integrity.voltage_sag",
+            G,
+            "Voltage sag vs throttle",
+            "UNKNOWN",
+            "Throttle not logged",
+            ["CTUN.ThO / RCOU missing"],
         )
     # Evaluate per flight (>= 90 s each) and keep the strongest sag signal; this avoids
     # hover/bench time diluting a clear throttle-varying flight.
@@ -200,7 +208,10 @@ def voltage_sag(ctx: Context):
         results.append((r, f.get("n"), float(np.nanstd(t[ok]))))
     if not results:
         return F(
-            "integrity.voltage_sag", G, "Voltage sag vs throttle", "UNKNOWN",
+            "integrity.voltage_sag",
+            G,
+            "Voltage sag vs throttle",
+            "UNKNOWN",
             "Flights too short (need >= 90 s) or throttle barely varied — "
             "sag correlation not meaningful",
             [f"short flights skipped: {short}"],
@@ -216,18 +227,29 @@ def voltage_sag(ctx: Context):
         ev.append("other flights: " + ", ".join(f"F{n}: r={rr:+.2f}" for rr, n, _ in results[1:]))
     if r <= T.SAG_R_PASS:
         return F(
-            "integrity.voltage_sag", G, "Voltage sag vs throttle", "PASS",
+            "integrity.voltage_sag",
+            G,
+            "Voltage sag vs throttle",
+            "PASS",
             f"Voltage sags with throttle (r = {r:.2f}, flight {fn}) — real loaded pack behaviour",
             ev,
         )
     if r <= T.SAG_R_CAUTION:
         return F(
-            "integrity.voltage_sag", G, "Voltage sag vs throttle", "CAUTION",
-            f"Weak voltage-throttle sag correlation (r = {r:.2f}, flight {fn})", ev,
+            "integrity.voltage_sag",
+            G,
+            "Voltage sag vs throttle",
+            "CAUTION",
+            f"Weak voltage-throttle sag correlation (r = {r:.2f}, flight {fn})",
+            ev,
         )
     return F(
-        "integrity.voltage_sag", G, "Voltage sag vs throttle", "FAIL",
-        f"No voltage sag with throttle (r = {r:+.2f}, flight {fn})", ev,
+        "integrity.voltage_sag",
+        G,
+        "Voltage sag vs throttle",
+        "FAIL",
+        f"No voltage sag with throttle (r = {r:+.2f}, flight {fn})",
+        ev,
     )
 
 

@@ -22,7 +22,7 @@ _MIME = {
     ".txt": "text/plain; charset=utf-8",
 }
 _CHUNK = 1 << 20
-MAX_UPLOAD = 2 * 1024 ** 3
+MAX_UPLOAD = 2 * 1024**3
 
 
 class AppServer(ThreadingHTTPServer):
@@ -144,7 +144,9 @@ class Handler(BaseHTTPRequestHandler):
         safe = "".join(c if c.isalnum() or c in "._- " else "_" for c in stem) or "flightlog"
         fname = f"{safe}_flight_report.pdf"
         return self._send(
-            200, data, "application/pdf",
+            200,
+            data,
+            "application/pdf",
             {"Content-Disposition": f'attachment; filename="{fname}"'},
         )
 
