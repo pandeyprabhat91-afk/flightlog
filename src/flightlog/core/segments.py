@@ -152,6 +152,41 @@ def _vibe_peak_between(p: ParsedLog, t0: float, t1: float):
     return float(s[idx]), float(vz[idx])
 
 
+def _fall_evidence(p: ParsedLog, fall: tuple[float, float], f_end: float, win_end: float, vs):
+    """Distinguish a crash from a controlled fast descent (RTL/LAND descent at 3-6 m/s).
+
+    Returns (is_crash, impact_t). Crash evidence: VIBE spike >= 25 m/s2, a clip-counter
+    jump, hard vertical speed >= 8 m/s, or >= 45 deg tilt during the descent.
+    """
+    f0 = fall[0]
+    ip_t, ip_v = _vibe_peak_between(p, f0 - 1.0, f_end + 3.0)
+    if ip_v is not None and ip_v >= 25.0:
+        return True, ip_t
+    clip = p.col("VIBE", "Clip") if p.has("VIBE") else None
+    imus = p.col("VIBE", "IMU") if p.has("VIBE") else None
+    if clip is not None and imus is not None:
+        cs = p.sec("VIBE")
+        hi = min(f_end + 3.0, win_end + 0.01)
+        for im in np.unique(imus[np.isfinite(imus)]):
+            pre = (imus == im) & (cs < f0) & np.isfinite(clip)
+            post = (imus == im) & (cs >= f0) & (cs <= hi) & np.isfinite(clip)
+            if pre.any() and post.any() and float(clip[post][-1]) > float(clip[pre][-1]):
+                return True, f_end
+    if vs is not None:
+        vsec, vval = vs
+        vm = (vsec >= f0) & (vsec <= min(f_end + 2.0, win_end + 0.01)) & np.isfinite(vval)
+        if vm.any() and float(np.nanmax(vval[vm])) >= 8.0:
+            return True, f_end
+    if p.has("ATT") and p.col("ATT", "Roll") is not None:
+        asec = p.sec("ATT")
+        roll = p.col("ATT", "Roll")
+        pitch = p.col("ATT", "Pitch")
+        am = (asec >= f0) & (asec <= win_end + 0.01) & np.isfinite(roll) & np.isfinite(pitch)
+        if am.any() and float(np.nanmax(np.hypot(roll[am], pitch[am]))) >= 45.0:
+            return True, f_end
+    return False, None
+
+
 def segment(p: ParsedLog) -> Segments:
     seg = Segments()
     wins = armed_windows(p)
@@ -227,10 +262,9 @@ def segment(p: ParsedLog) -> Segments:
                 bool(w["open_at_end"]) and vs_last is not None and f_end >= vs_last - 1.0
             )
             if not incomplete_fall:
-                ip_t, ip_v = _vibe_peak_between(p, fall[0] - 1.0, f_end + 3.0)
-                impact_t = (
-                    ip_t if (ip_t is not None and ip_v is not None and ip_v >= 25.0) else f_end
-                )
+                crash, impact_t = _fall_evidence(p, fall, f_end, s1, vs)
+                if not crash:
+                    impact_t = None
 
         is_flight = liftoff is not None or tipped or bool(crashes_in) or impact_t is not None
         if not is_flight:

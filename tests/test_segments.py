@@ -123,3 +123,36 @@ def test_segments_2026_11_07_logs(parsed_logs):
     ]
     assert [f["outcome"] for f in s3.flights] == ["landed", "tip_over"]
     assert s3.flights[1]["end_s"] == pytest.approx(377.4, abs=0.5)
+
+
+def _descent_log(with_vibe):
+    sec = np.arange(0.0, 41.0, 1.0)
+    agl = np.interp(sec, [0, 3, 10, 20, 24, 40], [0, 0, 14, 20, 0, 0])
+    vd = -np.gradient(agl, sec)
+    cols = {
+        "BARO": {"sec": sec, "I": np.zeros_like(sec), "AltAMSL": 100.0 + agl},
+        "XKF1": {"sec": sec, "C": np.zeros_like(sec), "VD": vd},
+    }
+    if with_vibe:
+        cols["VIBE"] = {"sec": np.array([23.5, 24.0, 24.5]), "IMU": np.zeros(3),
+                        "VibeZ": np.array([10.0, 60.0, 8.0])}
+    events = [
+        {"t": 0.5, "kind": "ev", "name": "ARMED", "code": "EV:10", "text": "ARMED",
+         "severity": "info", "raw": {"Id": 10}},
+        {"t": 40.0, "kind": "ev", "name": "DISARMED", "code": "EV:11", "text": "DISARMED",
+         "severity": "info", "raw": {"Id": 11}},
+    ]
+    return make_log(columns=cols, span_s=41.0, events=events)
+
+
+def test_controlled_fast_descent_is_not_fell():
+    seg = sg.segment(_descent_log(False))
+    fl = [f for f in seg.flights if f["kind"] == "flight"]
+    assert len(fl) == 1 and fl[0]["outcome"] == "landed"
+
+
+def test_fall_with_vibe_spike_is_fell():
+    seg = sg.segment(_descent_log(True))
+    fl = [f for f in seg.flights if f["kind"] == "flight"]
+    assert len(fl) == 1 and fl[0]["outcome"] == "fell"
+    assert any(m["kind"] == "impact" for m in seg.markers)

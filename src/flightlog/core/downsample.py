@@ -8,19 +8,31 @@ from .segments import Segments
 
 
 def downsample(t, *ys, max_points: int = 1200):
+    """Reduce a series to <= max_points while preserving per-bucket min/max (spikes survive)."""
     t = np.asarray(t, dtype=float)
+    ys = [np.asarray(y, dtype=float) for y in ys]
     n = t.size
     if n <= max_points:
-        return (t, *[np.asarray(y, dtype=float) for y in ys])
-    buckets = max(1, max_points // 2)
+        return (t, *ys)
+    arrs = ys if ys else [t]
+    buckets = max(1, (max_points - 2) // (2 * len(arrs)))
     edges = np.linspace(0, n, buckets + 1).astype(int)
-    idx: list[int] = []
-    for k in range(buckets):
-        a = int(edges[k])
-        b = max(a + 1, int(edges[k + 1]))
-        idx.extend((a, b - 1))
-    take = np.array(sorted(set(idx)), dtype=int)
-    return (t[take], *[np.asarray(y, dtype=float)[take] for y in ys])
+    take: set[int] = {0, n - 1}
+    for y in arrs:
+        for k in range(buckets):
+            a, b = int(edges[k]), int(edges[k + 1])
+            if b <= a:
+                continue
+            seg = y[a:b]
+            if not np.isfinite(seg).any():
+                take.add(a)
+                continue
+            take.add(a + int(np.nanargmin(seg)))
+            take.add(a + int(np.nanargmax(seg)))
+    idx = np.array(sorted(take), dtype=int)
+    if idx.size > max_points:
+        idx = idx[np.linspace(0, idx.size - 1, max_points).astype(int)]
+    return (t[idx], *[y[idx] for y in ys])
 
 
 def _lst(a) -> list:

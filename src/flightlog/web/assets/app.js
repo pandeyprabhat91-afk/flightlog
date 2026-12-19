@@ -124,7 +124,7 @@
   const kpi = (v, l, s) => `<div class="kpi"><b>${v}</b><span>${esc(l)}</span>${s ? `<em>${esc(s)}</em>` : ""}</div>`;
   const kpis = (...items) => `<div class="kpis">${items.map((it) => kpi(it[0], it[1], it[2])).join("")}</div>`;
   const stat = (ic, cls, v, l, s) => `<div class="stat"><div class="stat-ic ${cls}">${ic}</div><div><div class="stat-v">${v}</div><div class="stat-l">${esc(l)}</div>${s ? `<div class="stat-s">${esc(s)}</div>` : ""}</div></div>`;
-  const secStatChip = (a, group) => { const st = scoreOf(a, group); return st ? chip(st) : ""; };
+  const secStatChip = (a, group) => { const st = secStatus(a, { group }); return st ? chip(st) : ""; };
   const lineSrc = (s) => (s ? { t: s.t || [], v: s.v || [] } : null);
   const hasLine = (s) => Boolean(s && (s.t || []).length);
 
@@ -601,6 +601,7 @@
         </div>
       </div>
       <p class="lead">${esc((a.narrative || {}).what_happened || "")}</p>
+      ${(a.warnings || []).length ? `<div class="callout info"><div class="callout-title">Notes on this log</div><ul>${a.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
       <div class="cats">${cats}</div>
       <div class="stats">
         ${stat(IC.flights, "c0", fmtT(airS), "airborne", fl.length + " flight" + (fl.length === 1 ? "" : "s"))}
@@ -621,13 +622,17 @@
   /* ---------------- fixes ---------------- */
   function fixesHtml(a) {
     const fixes = a.fixes || [];
-    const steps = fixes.map((f, i) => `<div class="step">
+    const steps = fixes.map((f, i) => {
+      const c = check(a, f.from);
+      const target = c ? (GROUP_SECTION[c.group] || "allchecks") : "allchecks";
+      return `<div class="step">
         <div class="step-no">${i + 1}</div>
         <div class="step-b">
           <div class="step-title">${esc(f.title)} ${prio(f.priority)}</div>
           <div class="step-d">${esc(f.detail)}</div>
-          <div class="step-from mono">from check: ${esc(f.from || "")}</div>
-        </div></div>`).join("");
+          <button class="step-from mono" data-goto="${target}" data-check="${esc(f.from || "")}">from check: ${esc(f.from || "")} ›</button>
+        </div></div>`;
+    }).join("");
     const sc = (a.scorecard || []).map((s) => {
       const c = groupCounts(a, s.group);
       return `<div class="vr-row"><span class="vr-name">${esc(s.title)}</span>${chip(s.status)}

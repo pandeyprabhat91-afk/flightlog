@@ -248,8 +248,40 @@ def _rc_metrics(p: ParsedLog) -> dict:
     }
 
 
+def _collect_warnings(p: ParsedLog, seg: Segments) -> list[str]:
+    w: list[str] = []
+    if p.boot_banners > 1:
+        w.append(
+            f"{p.boot_banners} boot banners in one file (repeated start-up banners; "
+            "timers continuous)"
+        )
+    if p.timer_resets:
+        w.append(f"{p.timer_resets} timer reset(s) — the log contains restarts")
+    air = [f for f in seg.flights if f["kind"] == "flight"]
+    if not air and seg.flights:
+        w.append("No airborne flight found — bench / ground motor runs only")
+    if seg.armed_windows and seg.armed_windows[-1].get("open_at_end"):
+        w.append("Recording ends with an armed window still open (log may be cut off)")
+    for label, mtype in (
+        ("GPS", "GPS"), ("barometer", "BARO"), ("battery", "BAT"),
+        ("attitude", "ATT"), ("vibration (VIBE)", "VIBE"),
+    ):
+        if not p.has(mtype):
+            w.append(f"{label} not logged — related checks are limited")
+    if p.has("GPS"):
+        st = p.col("GPS", "Status")
+        if st is None or not np.isfinite(st).any() or not bool((st >= 3).any()):
+            w.append("GPS logged but no valid fix found")
+    if not p.utc_start:
+        w.append("UTC time unavailable (no GPS week/time or RTC)")
+    lid = series.lidar_baseline(p)
+    if lid is not None:
+        w.append(f"Lidar AGL uses the at-rest baseline offset ({lid:.2f} m)")
+    return w
+
+
 def compute_metrics(p: ParsedLog, seg: Segments) -> dict:
-    warnings: list[str] = []
+    warnings = _collect_warnings(p, seg)
     air = [f for f in seg.flights if f["kind"] == "flight"]
     flight_wins = [(f["start_s"], f["end_s"]) for f in air] or [(0.0, p.span_s)]
     stable_wins = []

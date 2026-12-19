@@ -52,3 +52,13 @@ def test_build_series_structure_and_json_safety():
     assert "mean" in s["motors"] and "imu0" in s["vibe"]
     json.dumps(s)
     assert "NaN" not in json.dumps(s)
+
+
+def test_downsample_keeps_mid_bucket_spike():
+    t = np.arange(100000.0)
+    y = np.zeros_like(t)
+    y[34567] = 99.0
+    t2, y2 = ds.downsample(t, y, max_points=1000)
+    assert y2.max() == 99.0
+    assert len(t2) <= 1000
+    assert t2[0] == 0.0 and t2[-1] == t[-1]

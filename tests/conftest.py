@@ -41,13 +41,28 @@ def corpus_dir():
     return pathlib.Path(os.environ.get("FLIGHTLOG_CORPUS", default))
 
 
+def _src_key() -> str:
+    import hashlib
+
+    root = pathlib.Path(__file__).resolve().parents[1] / "src" / "flightlog"
+    h = hashlib.sha256()
+    for f in sorted(root.rglob("*.py")):
+        st = f.stat()
+        h.update(str(f.relative_to(root)).encode())
+        h.update(str(st.st_size).encode())
+        h.update(str(st.st_mtime_ns).encode())
+    return h.hexdigest()[:10]
+
+
 @pytest.fixture(scope="session")
 def parsed_logs(corpus_dir):
     import pickle
 
     from flightlog.core.parse import parse_log
 
-    cache_dir = pathlib.Path(__file__).resolve().parents[1] / ".pytest_cache" / "parsed"
+    cache_dir = (
+        pathlib.Path(__file__).resolve().parents[1] / ".pytest_cache" / "parsed" / _src_key()
+    )
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache = {}
 

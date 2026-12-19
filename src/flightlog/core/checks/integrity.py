@@ -156,112 +156,77 @@ def voltage_sag(ctx: Context):
     p = ctx.p
     if not p.has("BAT") or p.col("BAT", "Volt") is None or not ctx.flights:
         return F(
-            "integrity.voltage_sag",
-            G,
-            "Voltage sag vs throttle",
-            "UNKNOWN",
-            "Voltage or throttle not available",
-            ["BAT missing or no flight"],
+            "integrity.voltage_sag", G, "Voltage sag vs throttle", "UNKNOWN",
+            "Voltage or throttle not available", ["BAT missing or no flight"],
         )
     bi = p.col("BAT", "Inst")
     mask = (bi == 0) if bi is not None and (bi == 0).any() else np.ones(len(p.sec("BAT")), bool)
     bsec = p.sec("BAT")[mask]
     volt = p.col("BAT", "Volt")[mask]
-    thr = None
     tsec = None
+    thr = None
     if p.has("CTUN") and p.col("CTUN", "ThO") is not None:
-        tsec, thr = p.sec("CTUN"), p.col("CTUN", "ThO")
+        # CTUN.ThO is a 0..1 fraction; normalise to percent so the std gate (2.0) is unit-aware
+        tsec, thr = p.sec("CTUN"), p.col("CTUN", "ThO") * 100.0
     else:
         mp = series.motor_pct(p)
         if mp is not None:
             tsec, thr = mp
     if thr is None:
         return F(
-            "integrity.voltage_sag",
-            G,
-            "Voltage sag vs throttle",
-            "UNKNOWN",
-            "Throttle not logged",
-            ["CTUN.ThO / RCOU missing"],
+            "integrity.voltage_sag", G, "Voltage sag vs throttle", "UNKNOWN",
+            "Throttle not logged", ["CTUN.ThO / RCOU missing"],
         )
-    segs = []
+    # Evaluate per flight (>= 90 s each) and keep the strongest sag signal; this avoids
+    # hover/bench time diluting a clear throttle-varying flight.
+    results: list[tuple[float, object, float]] = []
+    short = 0
     for f in ctx.flights:
         grid = np.arange(f["start_s"], f["end_s"], 1.0)
-        if grid.size >= 10:
-            segs.append(grid)
-    if not segs:
+        if grid.size < 90:
+            short += 1
+            continue
+        v = series.interp(grid, bsec, volt)
+        t = series.interp(grid, tsec, thr)
+        ok = np.isfinite(v) & np.isfinite(t)
+        if ok.sum() < 90 or float(np.nanstd(t[ok])) < 2.0:
+            continue
+        dv = np.diff(v[ok])
+        dt = np.diff(t[ok])
+        if np.std(dv) < 1e-9 or np.std(dt) < 1e-9:
+            continue
+        r = float(np.corrcoef(dv, dt)[0, 1])
+        results.append((r, f.get("n"), float(np.nanstd(t[ok]))))
+    if not results:
         return F(
-            "integrity.voltage_sag",
-            G,
-            "Voltage sag vs throttle",
-            "UNKNOWN",
-            "Flights too short",
-            ["short flights"],
+            "integrity.voltage_sag", G, "Voltage sag vs throttle", "UNKNOWN",
+            "Flights too short (need >= 90 s) or throttle barely varied — "
+            "sag correlation not meaningful",
+            [f"short flights skipped: {short}"],
         )
-    grid = np.concatenate(segs)
-    v = series.interp(grid, bsec, volt)
-    t = series.interp(grid, tsec, thr)
-    ok = np.isfinite(v) & np.isfinite(t)
-    if ok.sum() < 30:
-        return F(
-            "integrity.voltage_sag",
-            G,
-            "Voltage sag vs throttle",
-            "UNKNOWN",
-            "Not enough overlapped samples",
-            [f"samples: {int(ok.sum())}"],
-        )
-    if float(np.nanstd(t[ok])) < 2.0:
-        return F(
-            "integrity.voltage_sag",
-            G,
-            "Voltage sag vs throttle",
-            "UNKNOWN",
-            "Throttle barely varied — sag correlation not meaningful",
-            [f"throttle std {float(np.nanstd(t[ok])):.2f}"],
-        )
-    dv = np.diff(v[ok])
-    dt = np.diff(t[ok])
-    if np.std(dv) < 1e-9 or np.std(dt) < 1e-9:
-        return F(
-            "integrity.voltage_sag",
-            G,
-            "Voltage sag vs throttle",
-            "UNKNOWN",
-            "Flat voltage/throttle",
-            ["flat series"],
-        )
-    r = float(np.corrcoef(dv, dt)[0, 1])
+    results.sort(key=lambda x: x[0])
+    r, fn, tstd = results[0]
     ev = [
-        f"1 Hz first-difference correlation: r = {r:+.2f}",
-        f"throttle std {float(np.nanstd(t[ok])):.1f}",
+        f"1 Hz first-difference correlation, flight {fn}: r = {r:+.2f}",
+        f"throttle std {tstd:.1f}%",
         "a real loaded pack sags when throttle rises (r negative)",
     ]
+    if len(results) > 1:
+        ev.append("other flights: " + ", ".join(f"F{n}: r={rr:+.2f}" for rr, n, _ in results[1:]))
     if r <= -0.5:
         return F(
-            "integrity.voltage_sag",
-            G,
-            "Voltage sag vs throttle",
-            "PASS",
-            f"Voltage sags with throttle (r = {r:.2f}) — real loaded pack behaviour",
+            "integrity.voltage_sag", G, "Voltage sag vs throttle", "PASS",
+            f"Voltage sags with throttle (r = {r:.2f}, flight {fn}) — real loaded pack behaviour",
             ev,
         )
     if r <= -0.2:
         return F(
-            "integrity.voltage_sag",
-            G,
-            "Voltage sag vs throttle",
-            "CAUTION",
-            f"Weak voltage-throttle sag correlation (r = {r:.2f})",
-            ev,
+            "integrity.voltage_sag", G, "Voltage sag vs throttle", "CAUTION",
+            f"Weak voltage-throttle sag correlation (r = {r:.2f}, flight {fn})", ev,
         )
     return F(
-        "integrity.voltage_sag",
-        G,
-        "Voltage sag vs throttle",
-        "FAIL",
-        f"No voltage sag with throttle (r = {r:+.2f})",
-        ev,
+        "integrity.voltage_sag", G, "Voltage sag vs throttle", "FAIL",
+        f"No voltage sag with throttle (r = {r:+.2f}, flight {fn})", ev,
     )
 
 

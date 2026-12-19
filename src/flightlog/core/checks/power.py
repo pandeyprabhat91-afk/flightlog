@@ -72,16 +72,50 @@ def failsafe_fired(ctx: Context):
     timer = float(ctx.param("BATT_LOW_TIMER", 10.0) or 10.0)
     runs_low = b.get("runs_below_low") or []
     runs_crt = b.get("runs_below_crt") or []
-    qualifying = [r for r in runs_low if r["dur"] >= timer and ctx.in_flight(r["t1"])]
-    qualifying += [r for r in runs_crt if ctx.in_flight(r["t1"])]
+    air = [(f["start_s"], f["end_s"]) for f in ctx.flights]
+
+    def overlap_start(run):
+        # earliest moment inside a flight window where the run has already lasted >= timer
+        for fs, fe in air:
+            ov1 = min(run["t1"], fe)
+            if ov1 <= max(run["t0"], fs):
+                continue
+            if ov1 - run["t0"] >= timer:
+                return max(run["t0"] + timer, fs)
+        return None
+
+    def overlaps(run):
+        return any(min(run["t1"], fe) > max(run["t0"], fs) for fs, fe in air)
+
+    qualifying = []
+    for r in runs_low:
+        t = overlap_start(r)
+        if t is not None:
+            qualifying.append(
+                {"kind": "low", "t0": r["t0"], "t1": r["t1"], "dur": r["dur"], "qualified_at": t}
+            )
+    for r in runs_crt:
+        if overlaps(r):
+            qualifying.append(
+                {"kind": "critical", "t0": r["t0"], "t1": r["t1"], "dur": r["dur"],
+                 "qualified_at": r["t0"]}
+            )
     fs = b.get("failsafe_events") or []
     air_fs = [e for e in fs if e.get("phase") == "airborne"]
     ev = [f"monitored source: {b.get('monitored')} voltage"]
     if qualifying:
+        qualifying.sort(key=lambda q: q["qualified_at"])
         q = qualifying[0]
-        ev.append(
-            f"threshold qualified at t={q['t0']:.1f} s (run {q['dur']:.1f} s, timer {timer:.0f} s)"
-        )
+        if q["kind"] == "low":
+            ev.append(
+                f"low-voltage run from t={q['t0']:.1f} s qualified at t={q['qualified_at']:.1f} s "
+                f"(run {q['dur']:.1f} s, timer {timer:.0f} s)"
+            )
+        else:
+            ev.append(
+                f"critical-voltage run from t={q['t0']:.1f} s (run {q['dur']:.1f} s; "
+                "critical threshold has no timer)"
+            )
     if fs:
         ev.append(
             "failsafe events: "
@@ -97,15 +131,19 @@ def failsafe_fired(ctx: Context):
             ev,
         )
     if qualifying and air_fs:
-        return F(
-            "power.failsafe_fired",
-            G,
-            "Battery failsafe fired",
-            "PASS",
-            f"Battery failsafe fired at t={air_fs[0]['t']:.1f} s after "
-            f"{qualifying[0]['dur']:.1f} s below the threshold",
-            ev,
-        )
+        # describe the threshold crossing closest to the failsafe that actually fired
+        q = min(qualifying, key=lambda q: abs(air_fs[0]["t"] - q["qualified_at"]))
+        if q["kind"] == "low":
+            msg = (
+                f"Battery failsafe fired at t={air_fs[0]['t']:.1f} s after "
+                f"{q['dur']:.1f} s below the low-voltage threshold"
+            )
+        else:
+            msg = (
+                f"Battery failsafe fired at t={air_fs[0]['t']:.1f} s on critical voltage "
+                f"({q['dur']:.1f} s below BATT_CRT_VOLT)"
+            )
+        return F("power.failsafe_fired", G, "Battery failsafe fired", "PASS", msg, ev)
     if fs:
         return F(
             "power.failsafe_fired",

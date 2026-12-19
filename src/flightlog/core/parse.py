@@ -4,6 +4,7 @@ import datetime as _dt
 import hashlib
 import os
 import re
+from array import array as _darray
 
 import numpy as np
 from pymavlink import mavutil
@@ -13,28 +14,32 @@ from .model import ParsedLog
 
 SELECTED = frozenset(
     {
-        "ATT",
-        "BARO",
-        "BAT",
-        "POWR",
-        "RCOU",
-        "MOTB",
-        "RCIN",
-        "RCI2",
-        "VIBE",
-        "GPS",
-        "GPA",
-        "POS",
-        "AHR2",
-        "XKF1",
-        "XKF4",
-        "XKFS",
-        "CTUN",
-        "RFND",
-        "RTC",
-        "CMD",
+        "ATT", "BARO", "BAT", "RCOU", "MOTB", "RCIN", "RCI2", "VIBE", "GPS", "GPA",
+        "POS", "XKF1", "XKF4", "CTUN", "RFND", "RTC",
     }
 )
+
+# Only the fields the analyser actually reads are stored (cuts parse peak memory ~3x).
+FIELDS: dict[str, frozenset[str]] = {
+    "ATT": frozenset({"Roll", "Pitch", "Yaw"}),
+    "BARO": frozenset({"I", "AltAMSL"}),
+    "BAT": frozenset({"Inst", "Volt", "VoltR", "Curr", "CurrTot", "RemPct"}),
+    "RCOU": frozenset(f"C{i}" for i in range(1, 15)),
+    "MOTB": frozenset({"LiftMax"}),
+    "RCIN": frozenset({"C1", "C2", "C3", "C4"}),
+    "RCI2": frozenset({"Flags"}),
+    "VIBE": frozenset({"IMU", "VibeX", "VibeY", "VibeZ", "Clip"}),
+    "GPS": frozenset(
+        {"I", "Status", "NSats", "HDop", "Lat", "Lng", "Alt", "Spd", "VZ", "GWk", "GMS"}
+    ),
+    "GPA": frozenset({"I", "HAcc", "VAcc"}),
+    "POS": frozenset({"Lat", "Lng"}),
+    "XKF1": frozenset({"C", "VD"}),
+    "XKF4": frozenset({"SV", "SP", "SH", "SM"}),
+    "CTUN": frozenset({"ThO"}),
+    "RFND": frozenset({"Dist", "Stat"}),
+    "RTC": frozenset({"Epoch"}),
+}
 
 _BOOT_RE = re.compile(r"^Ardu\w+ V\d")
 _FRAME_RE = re.compile(r"^Frame:\s*(.+)$")
@@ -265,7 +270,7 @@ def parse_log(path: str, progress=None) -> ParsedLog:
     sha = _sha256(path)
     log = mavutil.mavlink_connection(path, dialect="ardupilotmega")
 
-    cols: dict[str, dict[str, list[float]]] = {}
+    cols: dict[str, dict[str, _darray]] = {}
     counts: dict[str, int] = {}
     params: dict[str, float] = {}
     events: list[dict] = []
@@ -295,6 +300,8 @@ def parse_log(path: str, progress=None) -> ParsedLog:
             except (TypeError, ValueError):
                 pass
             continue
+        if t not in SELECTED and t not in ("MSG", "EV", "ERR", "MODE", "ARM", "VER"):
+            continue
         d = m.to_dict()
         d.pop("mavpackettype", None)
         sec = (ts - first) if (ts is not None and first is not None) else 0.0
@@ -320,8 +327,11 @@ def parse_log(path: str, progress=None) -> ParsedLog:
             prev_tus = tus
         c = cols.get(t)
         if c is None:
-            c = cols[t] = {k: [] for k in d}
-            c["sec"] = []
+            allowed = FIELDS.get(t, frozenset())
+            c = cols[t] = {"sec": _darray("d")}
+            for k in d:
+                if k in allowed:
+                    c[k] = _darray("d")
         for k, lst in c.items():
             lst.append(sec if k == "sec" else _n(d.get(k)))
         if progress is not None and n % 200_000 == 0:

@@ -152,3 +152,42 @@ def test_thrust_loss_and_saturation():
     assert propulsion.saturation(c2).status == "FAIL"
     c3 = _ctx({"motors": {"channels": ["C1"], "saturation_s": 2.0}})
     assert propulsion.saturation(c3).status == "CAUTION"
+
+
+def test_failsafe_fired_run_running_past_landing():
+    fl = [_flight(1, 0, 100, "fell")]
+    params = {"BATT_LOW_VOLT": 45, "BATT_LOW_TIMER": 10}
+    b = _battery(runs_below_low=[{"t0": 80.0, "t1": 160.0, "dur": 80.0}])
+    assert power.failsafe_fired(_ctx({"battery": b}, fl, params=params)).status == "FAIL"
+    b2 = _battery(runs_below_low=[{"t0": 120.0, "t1": 160.0, "dur": 40.0}])
+    assert power.failsafe_fired(_ctx({"battery": b2}, fl, params=params)).status == "PASS"
+    b3 = _battery(runs_below_low=[{"t0": -5.0, "t1": 30.0, "dur": 35.0}])
+    assert power.failsafe_fired(_ctx({"battery": b3}, fl, params=params)).status == "FAIL"
+
+
+def test_voltage_sag_handles_ctun_fraction():
+    import numpy as np
+
+    from flightlog.core.checks import integrity as ig
+
+    sec = np.arange(0, 120, 1.0)
+    thr = np.where((sec.astype(int) // 5) % 2 == 0, 0.2, 0.8)
+    volt = 50.0 - 5.0 * thr
+    seg = Segments()
+    seg.flights = [_flight(1, 0, 120, "landed")]
+    p = make_log(columns={"BAT": {"sec": sec, "Inst": np.zeros_like(sec), "Volt": volt},
+                          "CTUN": {"sec": sec, "ThO": thr}})
+    f = ig.voltage_sag(Context(p=p, seg=seg, m={}))
+    assert f.status == "PASS" and "r = -1.00" in f.evidence[0]
+    p2 = make_log(columns={"BAT": {"sec": sec, "Inst": np.zeros_like(sec), "Volt": volt},
+                           "CTUN": {"sec": sec, "ThO": np.full_like(sec, 0.5)}})
+    assert ig.voltage_sag(Context(p=p2, seg=seg, m={})).status == "UNKNOWN"
+
+
+def test_rc_receiver_present_handles_missing_rcin():
+    c1 = _ctx({"rc": {"protocol": "SBUS", "rcin_span": None}})
+    c2 = _ctx({"rc": {"protocol": "SBUS", "rcin_span": 300.0}})
+    c3 = _ctx({"rc": {"protocol": "None", "rcin_span": None}})
+    assert rc.receiver_present(c1).status == "UNKNOWN"
+    assert rc.receiver_present(c2).status == "PASS"
+    assert rc.receiver_present(c3).status == "FAIL"

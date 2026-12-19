@@ -233,7 +233,8 @@ body[data-view="home"] .rail, body[data-view="home"] .search, body[data-view="ho
 .step-b { min-width: 0; }
 .step-title { font-size: 13px; font-weight: 700; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .step-d { font-size: 12.5px; color: var(--muted); margin-top: 2px; line-height: 1.5; }
-.step-from { font-size: 10.5px; color: var(--faint); margin-top: 4px; }
+.step-from { display: inline-block; margin-top: 5px; padding: 0; border: 0; background: none; font-family: var(--mono); font-size: 10.5px; color: var(--brand-strong); cursor: pointer; }
+.step-from:hover { text-decoration: underline; }
 .prio { font-size: 9.5px; font-weight: 800; letter-spacing: .7px; padding: 2px 7px; border-radius: var(--radius-pill); }
 .prio-critical { color: var(--red); background: var(--red-soft); }
 .prio-high { color: var(--amber); background: var(--amber-soft); }
