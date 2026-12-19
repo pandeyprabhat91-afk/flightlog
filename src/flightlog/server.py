@@ -32,6 +32,16 @@ class AppServer(ThreadingHTTPServer):
         super().__init__(addr, Handler)
         self.token = token
 
+    def server_bind(self):
+        # HTTPServer.server_bind() calls socket.getfqdn(host), which can block for a long
+        # time on machines with slow reverse DNS; bind the socket directly instead.
+        import socketserver
+
+        socketserver.TCPServer.server_bind(self)
+        port = self.server_address[1]
+        self.server_name = "127.0.0.1"
+        self.server_port = port
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "FlightLog/" + __version__
