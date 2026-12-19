@@ -724,9 +724,9 @@
     chart("ch-motors", { lines: mLines, height: 200, label: "Motor power chart" });
 
     const vb = s.vibe || {};
-    const vLines = Object.keys(vb).sort().map((k, i) =>
+    const vbLines = Object.keys(vb).sort().map((k, i) =>
       Object.assign(lineOf(vb[k]), { name: k.replace("imu", "IMU "), color: [C.cyan, C.amber, C.violet, C.green][i % 4] }));
-    if (vLines.length) chart("ch-vibe", { lines: vLines, thresholds: [{ y: 30, label: "30 concern", color: C.amber }, { y: 60, label: "60 fail", color: C.red }], height: 200, label: "Vibration chart" });
+    if (vbLines.length) chart("ch-vibe", { lines: vbLines, thresholds: [{ y: 30, label: "30 concern", color: C.amber }, { y: 60, label: "60 fail", color: C.red }], height: 200, label: "Vibration chart" });
 
     const at = s.att || {};
     const aLines = [];
