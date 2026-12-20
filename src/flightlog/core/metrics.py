@@ -284,6 +284,38 @@ def _collect_warnings(p: ParsedLog, seg: Segments) -> list[str]:
     return w
 
 
+def _environment_metrics(p: ParsedLog) -> dict:
+    out: dict = {}
+    if not p.has("BARO"):
+        return out
+    press = p.col("BARO", "Press")
+    temp = p.col("BARO", "Temp")
+    pmed = None
+    if press is not None:
+        v = np.asarray(press, dtype=float)
+        v = v[np.isfinite(v) & (v > 10000.0) & (v < 115000.0)]
+        if v.size:
+            pmed = float(np.median(v))
+            out["pressure_pa"] = round(pmed, 1)
+            out["pressure_altitude_m"] = round(
+                44330.77 * (1.0 - (pmed / 101325.0) ** (1.0 / 5.25588)), 1
+            )
+    tmed = None
+    if temp is not None:
+        v = np.asarray(temp, dtype=float)
+        v = v[np.isfinite(v) & (v > -40.0) & (v < 90.0)]
+        if v.size:
+            tmed = float(np.median(v))
+            out["board_temp_c"] = round(tmed, 1)
+    if pmed is not None and tmed is not None:
+        rho = pmed / (287.058 * (tmed + 273.15))
+        out["density_altitude_m"] = round(44330.77 * (1.0 - (rho / 1.225) ** (1.0 / 4.25588)), 1)
+        out["note"] = (
+            "Barometer temperature is the board sensor, typically warmer than ambient air."
+        )
+    return out
+
+
 def compute_metrics(p: ParsedLog, seg: Segments) -> dict:
     warnings = _collect_warnings(p, seg)
     air = [f for f in seg.flights if f["kind"] == "flight"]
@@ -659,5 +691,6 @@ def compute_metrics(p: ParsedLog, seg: Segments) -> dict:
     m["fall"] = F
     m["impact"] = IMP
     m["lidar"] = {"baseline_m": series.lidar_baseline(p)}
+    m["environment"] = _environment_metrics(p)
 
     return {"metrics": m, "markers": seg.markers, "warnings": warnings}

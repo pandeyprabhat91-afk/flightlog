@@ -105,3 +105,35 @@ def delete(aid: str) -> bool:
 
 def list_entries() -> list[dict]:
     return _read_index()
+
+
+_NOTES_MAX = 20000
+
+
+def _notes_path(aid: str) -> Path:
+    return _hist_dir().parent / "notes" / f"{aid}.txt"
+
+
+def get_notes(aid: str) -> str:
+    if not _ID_RE.match(str(aid)):
+        return ""
+    try:
+        return _notes_path(aid).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def set_notes(aid: str, text: str) -> str:
+    if not _ID_RE.match(str(aid)):
+        raise ValueError(f"bad analysis id: {aid!r}")
+    clean = str(text or "")[:_NOTES_MAX]
+    path = _notes_path(aid)
+    try:
+        if clean.strip():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(clean, encoding="utf-8")
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return clean

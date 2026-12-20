@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import numpy as np
+
 from .. import thresholds as T
 from . import Context, F
 
@@ -153,4 +155,84 @@ def hover_power(ctx: Context):
     )
 
 
-CHECKS = [saturation, imbalance, thrust_loss, hover_power]
+def esc_health(ctx: Context):
+    p = ctx.p
+    if not p.has("ESC"):
+        return F(
+            "propulsion.esc",
+            G,
+            "ESC telemetry",
+            "UNKNOWN",
+            "No ESC telemetry in this log",
+            ["ESC records missing"],
+        )
+    inst = p.col("ESC", "Instance")
+    if inst is None:
+        return F(
+            "propulsion.esc", G, "ESC telemetry", "UNKNOWN", "No ESC telemetry", ["ESC malformed"]
+        )
+    inst = np.nan_to_num(inst, nan=0.0).astype(int)
+    err = p.col("ESC", "Err")
+    temp = p.col("ESC", "Temp")
+    mtemp = p.col("ESC", "MotTemp")
+    rpm = p.col("ESC", "RPM")
+    ev = []
+    fails = []
+    cautions = []
+    for i in sorted({int(v) for v in inst}):
+        m = inst == i
+        if not m.any():
+            continue
+        parts = [f"ESC {i}: {int(m.sum())} samples"]
+        if err is not None:
+            ev_arr = np.asarray(err[m], dtype=float)
+            ebad = int(np.sum(np.isfinite(ev_arr) & (ev_arr != 0)))
+            if ebad:
+                parts.append(f"{ebad} error frames")
+                fails.append(i)
+        maxt = 0.0
+        for arr in (temp, mtemp):
+            if arr is not None:
+                fv = np.asarray(arr[m], dtype=float)
+                fv = fv[np.isfinite(fv)]
+                if fv.size:
+                    maxt = max(maxt, float(fv.max()))
+        if maxt:
+            parts.append(f"max temp {maxt:.0f} °C")
+            if maxt > T.ESC_TEMP_FAIL:
+                fails.append(i)
+            elif maxt > T.ESC_TEMP_WARN:
+                cautions.append(i)
+        if rpm is not None:
+            fv = np.asarray(rpm[m], dtype=float)
+            fv = fv[np.isfinite(fv)]
+            if fv.size:
+                parts.append(f"RPM max {float(fv.max()):.0f}")
+        ev.append(", ".join(parts))
+    ev.append(
+        f"thresholds: temp >{T.ESC_TEMP_WARN:.0f} °C caution, >{T.ESC_TEMP_FAIL:.0f} °C fail; "
+        "any ESC error frame fails"
+    )
+    if fails:
+        return F(
+            "propulsion.esc",
+            G,
+            "ESC telemetry",
+            "FAIL",
+            "ESC reported errors or overheated: "
+            + ", ".join(f"ESC {i}" for i in sorted(set(fails))),
+            ev,
+        )
+    if cautions:
+        return F(
+            "propulsion.esc",
+            G,
+            "ESC telemetry",
+            "CAUTION",
+            "ESC runs hot: " + ", ".join(f"ESC {i}" for i in sorted(set(cautions))),
+            ev,
+        )
+    return F("propulsion.esc", G, "ESC telemetry", "PASS", "ESC telemetry healthy", ev)
+
+
+CHECKS = [saturation, imbalance, thrust_loss, hover_power, esc_health]

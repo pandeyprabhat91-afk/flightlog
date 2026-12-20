@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import datetime as _dt
+import hashlib
+import io
 import json
 import re
 import secrets
 import threading
 import webbrowser
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import __version__, history, jobs
+from .core import track as _track
+from .core.compare import compare_analyses
 
 ASSETS = Path(__file__).resolve().parent / "web" / "assets"
 _MIME = {
@@ -125,29 +131,122 @@ class Handler(BaseHTTPRequestHandler):
             return self._static("index.html")
         return self._send(403, _LANDING_HTML, "text/html; charset=utf-8")
 
-    def _send_pdf(self, analysis: dict) -> None:
+    def _pdf_bytes(self, analysis: dict) -> bytes:
         from .pdf import build_pdf  # lazy: core/server work without the PDF extra
 
         tmp_dir = history.data_dir() / "tmp"
         tmp_dir.mkdir(parents=True, exist_ok=True)
         tmp = tmp_dir / f"{secrets.token_hex(6)}.pdf"
         try:
-            build_pdf(analysis, str(tmp))
-            data = tmp.read_bytes()
-        except Exception as e:  # noqa: BLE001
-            return self._json({"error": f"pdf failed: {e}"}, 500)
+            with_notes = dict(analysis)
+            notes = history.get_notes(str(analysis.get("id") or ""))
+            if notes:
+                with_notes["notes"] = notes
+            build_pdf(with_notes, str(tmp))
+            return tmp.read_bytes()
         finally:
             try:
                 tmp.unlink(missing_ok=True)
             except OSError:
                 pass
+
+    @staticmethod
+    def _safe_stem(analysis: dict) -> str:
         stem = str(analysis.get("file", {}).get("name", "flightlog")).rsplit(".", 1)[0]
-        safe = "".join(c if c.isalnum() or c in "._- " else "_" for c in stem) or "flightlog"
-        fname = f"{safe}_flight_report.pdf"
+        return "".join(c if c.isalnum() or c in "._- " else "_" for c in stem) or "flightlog"
+
+    def _send_pdf(self, analysis: dict) -> None:
+        try:
+            data = self._pdf_bytes(analysis)
+        except Exception as e:  # noqa: BLE001
+            return self._json({"error": f"pdf failed: {e}"}, 500)
+        fname = f"{self._safe_stem(analysis)}_flight_report.pdf"
         return self._send(
             200,
             data,
             "application/pdf",
+            {"Content-Disposition": f'attachment; filename="{fname}"'},
+        )
+
+    def _send_export(self, analysis: dict, fmt: str) -> None:
+        fmt = fmt.lower()
+        stem = self._safe_stem(analysis)
+        if fmt == "kml":
+            data, ctype, name = (
+                _track.export_kml(analysis).encode(),
+                "application/vnd.google-earth.kml+xml",
+                f"{stem}_track.kml",
+            )
+        elif fmt == "gpx":
+            data, ctype, name = (
+                _track.export_gpx(analysis).encode(),
+                "application/gpx+xml",
+                f"{stem}_track.gpx",
+            )
+        elif fmt == "geojson":
+            data = _track.export_geojson(analysis).encode()
+            ctype, name = "application/geo+json", f"{stem}_track.geojson"
+        elif fmt == "csv":
+            data, ctype, name = (
+                _track.export_series_csv(analysis).encode(),
+                "text/csv",
+                f"{stem}_series.csv",
+            )
+        else:
+            return self._json({"error": "unknown export format"}, 404)
+        return self._send(
+            200, data, ctype, {"Content-Disposition": f'attachment; filename="{name}"'}
+        )
+
+    def _send_bundle(self, analysis: dict) -> None:
+        notes = history.get_notes(str(analysis.get("id") or ""))
+        try:
+            pdf = self._pdf_bytes(analysis)
+        except Exception as e:  # noqa: BLE001
+            return self._json({"error": f"pdf failed: {e}"}, 500)
+        files: dict[str, bytes] = {
+            "analysis.json": json.dumps({**analysis, "notes": notes}, indent=1).encode(),
+            "report.pdf": pdf,
+            "track.kml": _track.export_kml(analysis).encode(),
+            "track.gpx": _track.export_gpx(analysis).encode(),
+            "track.geojson": _track.export_geojson(analysis).encode(),
+            "series.csv": _track.export_series_csv(analysis).encode(),
+        }
+        if notes:
+            files["notes.txt"] = notes.encode()
+        fileinfo = analysis.get("file") or {}
+        manifest = {
+            "tool": "FlightLog",
+            "engine": __version__,
+            "schema": analysis.get("schema"),
+            "created_at": _dt.datetime.now(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "analysis_id": analysis.get("id"),
+            "source": {
+                "name": fileinfo.get("name"),
+                "size": fileinfo.get("size"),
+                "sha256": fileinfo.get("sha256"),
+            },
+            "verdict": (analysis.get("headline") or {}).get("verdict"),
+            "headline": (analysis.get("headline") or {}).get("title"),
+            "files": sorted(list(files) + ["SHA256SUMS", "manifest.json"]),
+            "note": (
+                "The original .BIN is not copied into this bundle; verify it against source.sha256."
+            ),
+        }
+        files["manifest.json"] = json.dumps(manifest, indent=1).encode()
+        lines = []
+        for name in sorted(files):
+            lines.append(f"{hashlib.sha256(files[name]).hexdigest()}  {name}")
+        files["SHA256SUMS"] = ("\n".join(lines) + "\n").encode()
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for name in sorted(files):
+                zf.writestr(name, files[name])
+        fname = f"{self._safe_stem(analysis)}_flightlog_bundle.zip"
+        return self._send(
+            200,
+            buf.getvalue(),
+            "application/zip",
             {"Content-Disposition": f'attachment; filename="{fname}"'},
         )
 
@@ -167,12 +266,42 @@ class Handler(BaseHTTPRequestHandler):
             if analysis is None:
                 return self._json({"error": "no such analysis"}, 404)
             return self._send_pdf(analysis)
+        if path.startswith("/api/compare/"):
+            rest = path[len("/api/compare/") :].split("/")
+            if len(rest) != 2:
+                return self._json({"error": "compare needs two analysis ids"}, 400)
+            a = history.get(unquote(rest[0]))
+            b = history.get(unquote(rest[1]))
+            if a is None or b is None:
+                return self._json({"error": "no such analysis"}, 404)
+            return self._json(compare_analyses(a, b))
         if path.startswith("/api/analysis/"):
-            aid = unquote(path[len("/api/analysis/") :])
+            rest = path[len("/api/analysis/") :]
+            for marker, kind in (
+                ("/notes", "notes"),
+                ("/bundle", "bundle"),
+                ("/export/", "export"),
+            ):
+                idx = rest.find(marker)
+                if idx >= 0:
+                    aid = unquote(rest[:idx])
+                    analysis = history.get(aid)
+                    if analysis is None:
+                        return self._json({"error": "no such analysis"}, 404)
+                    if kind == "notes":
+                        return self._json({"notes": history.get_notes(aid)})
+                    if kind == "bundle":
+                        return self._send_bundle(analysis)
+                    return self._send_export(analysis, rest[idx + len(marker) :].strip("/"))
+            aid = unquote(rest)
             analysis = history.get(aid)
             if analysis is None:
                 return self._json({"error": "no such analysis"}, 404)
-            return self._json(analysis)
+            out = dict(analysis)
+            notes = history.get_notes(aid)
+            if notes:
+                out["notes"] = notes
+            return self._json(out)
         return self._json({"error": "not found"}, 404)
 
     # ---------- POST ----------
@@ -221,6 +350,30 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "upload truncated"}, 400)
         job = jobs.submit(str(tmp), name)
         return self._json({"job_id": job.id, "name": name}, 202)
+
+    # ---------- PUT ----------
+    def do_PUT(self):
+        parsed = urlparse(self.path)
+        if not self._authed():
+            return self._json({"error": "unauthorized"}, 401)
+        if parsed.path.startswith("/api/analysis/") and parsed.path.endswith("/notes"):
+            aid = unquote(parsed.path[len("/api/analysis/") : -len("/notes")])
+            if history.get(aid) is None:
+                return self._json({"error": "no such analysis"}, 404)
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            if length <= 0 or length > 64 * 1024:
+                return self._json({"error": "notes body missing or too large"}, 400)
+            try:
+                body = json.loads(self.rfile.read(length))
+                text = str(body.get("notes", ""))
+            except (ValueError, AttributeError):
+                return self._json({"error": "bad JSON"}, 400)
+            saved = history.set_notes(aid, text)
+            return self._json({"ok": True, "notes": saved})
+        return self._json({"error": "not found"}, 404)
 
     # ---------- DELETE ----------
     def do_DELETE(self):

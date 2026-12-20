@@ -11,6 +11,7 @@ from pymavlink import mavutil
 
 from .. import enums
 from .model import ParsedLog
+from .spectrum import SpectrumAccumulator
 
 SELECTED = frozenset(
     {
@@ -30,14 +31,26 @@ SELECTED = frozenset(
         "CTUN",
         "RFND",
         "RTC",
+        "MAG",
+        "POWR",
+        "IMU",
+        "CMD",
+        "ESC",
     }
 )
 
 # Only the fields the analyser actually reads are stored (cuts parse peak memory ~3x).
 FIELDS: dict[str, frozenset[str]] = {
     "ATT": frozenset({"Roll", "Pitch", "Yaw"}),
-    "BARO": frozenset({"I", "AltAMSL"}),
-    "BAT": frozenset({"Inst", "Volt", "VoltR", "Curr", "CurrTot", "RemPct"}),
+    "BARO": frozenset({"I", "AltAMSL", "Press", "Temp"}),
+    "BAT": frozenset({"Inst", "Volt", "VoltR", "Curr", "CurrTot", "RemPct", "Temp", "Res"}),
+    "MAG": frozenset({"I", "MagX", "MagY", "MagZ", "OfsX", "OfsY", "OfsZ", "Health"}),
+    "POWR": frozenset({"Vcc", "VServo", "Flags"}),
+    "IMU": frozenset({"I", "AccX", "AccY", "AccZ", "GyrX", "GyrY", "GyrZ", "T"}),
+    "CMD": frozenset(
+        {"CTot", "CNum", "CId", "Prm1", "Prm2", "Prm3", "Prm4", "Lat", "Lng", "Alt", "Frame"}
+    ),
+    "ESC": frozenset({"Instance", "RPM", "Volt", "Curr", "Temp", "MotTemp", "Err"}),
     "RCOU": frozenset(f"C{i}" for i in range(1, 15)),
     "MOTB": frozenset({"LiftMax"}),
     "RCIN": frozenset({"C1", "C2", "C3", "C4"}),
@@ -47,7 +60,7 @@ FIELDS: dict[str, frozenset[str]] = {
         {"I", "Status", "NSats", "HDop", "Lat", "Lng", "Alt", "Spd", "VZ", "GWk", "GMS"}
     ),
     "GPA": frozenset({"I", "HAcc", "VAcc"}),
-    "POS": frozenset({"Lat", "Lng"}),
+    "POS": frozenset({"Lat", "Lng", "Alt", "RelHomeAlt", "RelOriginAlt"}),
     "XKF1": frozenset({"C", "VD"}),
     "XKF4": frozenset({"SV", "SP", "SH", "SM"}),
     "CTUN": frozenset({"ThO"}),
@@ -288,6 +301,7 @@ def parse_log(path: str, progress=None) -> ParsedLog:
     counts: dict[str, int] = {}
     params: dict[str, float] = {}
     events: list[dict] = []
+    spectrum_acc = SpectrumAccumulator()
     first = last = None
     n = 0
     prev_tus = None
@@ -313,6 +327,26 @@ def parse_log(path: str, progress=None) -> ParsedLog:
                 params[str(m.Name)] = float(m.Value)
             except (TypeError, ValueError):
                 pass
+            continue
+        if t == "ISBH":
+            spectrum_acc.head(
+                int(getattr(m, "N", 0) or 0),
+                {
+                    "type": int(getattr(m, "type", 0) or 0),
+                    "instance": int(getattr(m, "instance", 0) or 0),
+                    "smp_cnt": int(getattr(m, "smp_cnt", 1024) or 1024),
+                    "smp_rate": float(getattr(m, "smp_rate", 0.0) or 0.0),
+                },
+            )
+            continue
+        if t == "ISBD":
+            spectrum_acc.feed(
+                int(getattr(m, "N", 0) or 0),
+                int(getattr(m, "seqno", 0) or 0),
+                m.x,
+                m.y,
+                m.z,
+            )
             continue
         if t not in SELECTED and t not in ("MSG", "EV", "ERR", "MODE", "ARM", "VER"):
             continue
@@ -387,4 +421,5 @@ def parse_log(path: str, progress=None) -> ParsedLog:
     p.utc_start, p.utc_end, p.utc_source = _derive_utc(columns, span)
     p.boot_banners = banners
     p.timer_resets = resets
+    p.spectra = spectrum_acc.finish()
     return p

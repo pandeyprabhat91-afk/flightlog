@@ -9,6 +9,72 @@
     crash_disarm: "#C92A2A", disarm: "#8A94A3",
   };
 
+
+  const CHARTS = [];
+  const NS2 = NS;
+
+  function fmtVal(v) {
+    if (v == null || !isFinite(v)) return "—";
+    const a = Math.abs(v);
+    if (a >= 1000) return v.toFixed(0);
+    if (a >= 100) return v.toFixed(1);
+    return v.toFixed(2).replace(/\.?0+$/, "");
+  }
+
+  function nearest(pts, t) {
+    if (!pts.length) return null;
+    let lo = 0, hi = pts.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (pts[mid][0] < t) lo = mid; else hi = mid;
+    }
+    const a = pts[lo], b = pts[hi];
+    return Math.abs(a[0] - t) <= Math.abs(b[0] - t) ? a : b;
+  }
+
+  function clearCursors() {
+    CHARTS.forEach((c) => { c.cursor.setAttribute("opacity", "0"); c.tip.style.display = "none"; });
+  }
+
+  function setGlobalTime(t, source) {
+    CHARTS.forEach((c) => {
+      if (t < c.xmin || t > c.xmax) { c.cursor.setAttribute("opacity", "0"); return; }
+      const x = c.X(t);
+      c.cursor.setAttribute("x1", x);
+      c.cursor.setAttribute("x2", x);
+      c.cursor.setAttribute("opacity", "1");
+      if (source === c) {
+        let html = `<div class="ct-time">T+ ${fmtVal(t)} s</div>`;
+        c.lines.forEach((l) => {
+          const p = nearest(l.pts, t);
+          if (p) html += `<div class="ct-row"><i style="background:${l.color || "#FC8019"}"></i>${l.name || ""}<b>${fmtVal(p[1])}</b></div>`;
+        });
+        c.tip.innerHTML = html;
+        c.tip.style.display = "block";
+        const frac = (x - c.m.l) / (760 - c.m.l - c.m.r);
+        const box = c.el.getBoundingClientRect();
+        const left = Math.max(4, Math.min(box.width - 170, frac * box.width + 10));
+        c.tip.style.left = left + "px";
+      } else {
+        c.tip.style.display = "none";
+      }
+    });
+  }
+
+  function bindHover(chart) {
+    const { svg, m } = chart;
+    svg.addEventListener("pointermove", (e) => {
+      const box = svg.getBoundingClientRect();
+      if (!box.width) return;
+      const vx = ((e.clientX - box.left) / box.width) * 760;
+      const frac = (vx - m.l) / (760 - m.l - m.r);
+      if (frac < 0 || frac > 1) { clearCursors(); return; }
+      const t = chart.xmin + frac * (chart.xmax - chart.xmin);
+      setGlobalTime(t, chart);
+    });
+    svg.addEventListener("pointerleave", clearCursors);
+  }
+
   function seg(name, attrs) {
     const e = document.createElementNS(NS, name);
     for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -61,6 +127,10 @@
 
     let xmin = Math.min.apply(null, xs);
     let xmax = Math.max.apply(null, xs);
+    if (Array.isArray(spec.tDomain) && spec.tDomain.length === 2 && isFinite(spec.tDomain[0]) && isFinite(spec.tDomain[1]) && spec.tDomain[1] > spec.tDomain[0]) {
+      xmin = spec.tDomain[0];
+      xmax = spec.tDomain[1];
+    }
     let ymin = Math.min.apply(null, ys);
     let ymax = Math.max.apply(null, ys);
     if (xmax === xmin) xmax = xmin + 1;
@@ -136,7 +206,25 @@
       if (l.opacity != null) path.setAttribute("opacity", l.opacity);
       svg.appendChild(path);
     });
+    const cursor = seg("line", {
+      x1: 0, x2: 0, y1: m.t, y2: H - m.b, stroke: "#1B2A38", "stroke-width": 1,
+      "stroke-dasharray": "3 3", opacity: 0, "pointer-events": "none", class: "fl-cursor",
+    });
+    svg.appendChild(cursor);
     el.appendChild(svg);
+
+    const oldIdx = CHARTS.findIndex((c) => c.el === el);
+    if (oldIdx >= 0) CHARTS.splice(oldIdx, 1);
+    let tip = el.querySelector(".chart-tip");
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.className = "chart-tip";
+      el.appendChild(tip);
+    }
+    tip.style.display = "none";
+    const chart = { el, svg, xmin, xmax, X, m, lines, cursor, tip };
+    CHARTS.push(chart);
+    bindHover(chart);
 
     if (showLegend) {
       const lg = document.createElement("div");

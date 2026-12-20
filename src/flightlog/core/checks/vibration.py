@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import numpy as np
+
+from .. import series
 from .. import thresholds as T
 from . import Context, F
 
@@ -157,4 +160,123 @@ def post_impact(ctx: Context):
     )
 
 
-CHECKS = [level, clipping, lane_switches, ekf_failsafe, post_impact]
+def imu_consistency(ctx: Context):
+    p = ctx.p
+    if not p.has("IMU"):
+        return F(
+            "vibration.imu_consistency",
+            G,
+            "IMU consistency",
+            "UNKNOWN",
+            "No IMU records in this log",
+            ["IMU records missing"],
+        )
+    inst = p.col("IMU", "I")
+    sec = p.sec("IMU")
+    ax, ay, az = p.col("IMU", "AccX"), p.col("IMU", "AccY"), p.col("IMU", "AccZ")
+    if any(a is None for a in (inst, sec, ax, ay, az)):
+        return F(
+            "vibration.imu_consistency",
+            G,
+            "IMU consistency",
+            "UNKNOWN",
+            "IMU acceleration fields not available",
+            ["IMU.AccX/Y/Z missing"],
+        )
+    inst = np.nan_to_num(inst, nan=0.0).astype(int)
+    groups = {}
+    for i in sorted({int(v) for v in inst}):
+        m = inst == i
+        if m.sum() < 20:
+            continue
+        s = np.asarray(sec[m], dtype=float)
+        o = np.argsort(s)
+        groups[i] = (
+            s[o],
+            np.asarray(ax[m], dtype=float)[o],
+            np.asarray(ay[m], dtype=float)[o],
+            np.asarray(az[m], dtype=float)[o],
+        )
+    if len(groups) < 2:
+        return F(
+            "vibration.imu_consistency",
+            G,
+            "IMU consistency",
+            "UNKNOWN",
+            "Only one IMU instance logged",
+            [f"IMU instances: {sorted(groups)}"],
+        )
+    base_i = max(groups, key=lambda k: len(groups[k][0]))
+    bs, bx, by, bz = groups[base_i]
+    ev = []
+    worst = 0.0
+    for i, (os_, ox, oy, oz) in groups.items():
+        if i == base_i:
+            continue
+        m = (bs >= os_[0]) & (bs <= os_[-1]) & np.isfinite(bx) & np.isfinite(by) & np.isfinite(bz)
+        if m.sum() < 20:
+            continue
+        t = bs[m]
+        dx = bx[m] - series.interp(t, os_, ox)
+        dy = by[m] - series.interp(t, os_, oy)
+        dz = bz[m] - series.interp(t, os_, oz)
+        diff = np.sqrt(dx * dx + dy * dy + dz * dz)
+        diff = diff[np.isfinite(diff)]
+        if diff.size < 20:
+            continue
+        dt = float(np.median(np.diff(t)))
+        k = max(1, int(round(5.0 / dt))) if dt > 0 else 1
+        if k > 1 and diff.size > k:
+            smooth = np.convolve(diff, np.ones(k) / k, mode="valid")
+            mx = float(smooth.max())
+        else:
+            mx = float(np.nanpercentile(diff, 95))
+        worst = max(worst, mx)
+        ev.append(
+            f"IMU {base_i} vs IMU {i}: filtered accel difference max {mx:.2f} m/s² (5 s window)"
+        )
+    if not ev:
+        return F(
+            "vibration.imu_consistency",
+            G,
+            "IMU consistency",
+            "UNKNOWN",
+            "No overlapping IMU samples",
+            ["IMU instances do not overlap in time"],
+        )
+    ev.append(
+        f"thresholds: difference >{T.IMU_MISMATCH_WARN:.2f} m/s² caution, "
+        f">{T.IMU_MISMATCH_FAIL:.2f} m/s² fail"
+    )
+    if worst > T.IMU_MISMATCH_FAIL:
+        return F(
+            "vibration.imu_consistency",
+            G,
+            "IMU consistency",
+            "FAIL",
+            f"IMUs disagree by {worst:.2f} m/s² (check vibration or accelerometer calibration)",
+            ev,
+            mismatch=round(worst, 3),
+        )
+    if worst > T.IMU_MISMATCH_WARN:
+        return F(
+            "vibration.imu_consistency",
+            G,
+            "IMU consistency",
+            "CAUTION",
+            f"IMUs disagree by {worst:.2f} m/s²",
+            ev,
+            mismatch=round(worst, 3),
+        )
+    return F(
+        "vibration.imu_consistency",
+        G,
+        "IMU consistency",
+        "PASS",
+        f"IMUs agree within {worst:.2f} m/s²",
+        ev,
+        mismatch=round(worst, 3),
+    )
+
+
+CHECKS = [level, clipping, lane_switches, ekf_failsafe, post_impact, imu_consistency]

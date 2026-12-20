@@ -23,6 +23,7 @@ class ParsedLog:
     utc_source: str | None = None
     boot_banners: int = 0
     timer_resets: int = 0
+    spectra: dict = field(default_factory=dict)
 
     def col(self, mtype: str, fld: str) -> np.ndarray | None:
         return self.columns.get(mtype, {}).get(fld)

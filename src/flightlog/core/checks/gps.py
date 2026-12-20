@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import numpy as np
+
+from .. import series
 from .. import thresholds as T
 from . import Context, F
 
@@ -349,6 +352,230 @@ def second_receiver(ctx: Context):
     )
 
 
+def _mag_groups(ctx: Context):
+    p = ctx.p
+    if not p.has("MAG"):
+        return None
+    sec = p.sec("MAG")
+    inst = p.col("MAG", "I")
+    mx, my, mz = p.col("MAG", "MagX"), p.col("MAG", "MagY"), p.col("MAG", "MagZ")
+    if any(a is None for a in (sec, inst, mx, my, mz)):
+        return None
+    inst = np.nan_to_num(inst, nan=0.0).astype(int)
+    vec = np.sqrt(np.nan_to_num(mx) ** 2 + np.nan_to_num(my) ** 2 + np.nan_to_num(mz) ** 2)
+    valid = np.isfinite(sec) & np.isfinite(mx) & np.isfinite(my) & np.isfinite(mz) & (vec > 1.0)
+    health = p.col("MAG", "Health")
+    ox, oy, oz = p.col("MAG", "OfsX"), p.col("MAG", "OfsY"), p.col("MAG", "OfsZ")
+    out = []
+    for i in sorted({int(v) for v in inst}):
+        m = valid & (inst == i)
+        if not m.any():
+            continue
+        s = np.asarray(sec[m], dtype=float)
+        v = vec[m]
+        o = np.argsort(s)
+        s, v = s[o], v[o]
+        p1, p50, p99 = (float(x) for x in np.nanpercentile(v, [1, 50, 99]))
+        hbad = 0
+        if health is not None:
+            hv = health[m]
+            hbad = int(np.sum(np.isfinite(hv) & (hv < 1)))
+        ofs = 0.0
+        if ox is not None and oy is not None and oz is not None:
+            ovec = np.sqrt(
+                np.nan_to_num(ox[m]) ** 2 + np.nan_to_num(oy[m]) ** 2 + np.nan_to_num(oz[m]) ** 2
+            )
+            ofs = float(np.nanmax(ovec)) if np.isfinite(ovec).any() else 0.0
+        out.append(
+            {
+                "i": i,
+                "sec": s,
+                "vec": v,
+                "p1": p1,
+                "p50": p50,
+                "p99": p99,
+                "hbad": hbad,
+                "ofs": ofs,
+                "n": int(m.sum()),
+            }
+        )
+    return out
+
+
+def compass(ctx: Context):
+    groups = _mag_groups(ctx)
+    if not groups:
+        return F(
+            "gps.compass",
+            G,
+            "Compass / magnetometer",
+            "UNKNOWN",
+            "No magnetometer data in this log",
+            ["MAG records missing"],
+        )
+    worst = "PASS"
+    notes = []
+    ev = []
+    for g in groups:
+        spread = (g["p99"] - g["p1"]) / g["p1"] * 100.0 if g["p1"] > 0 else 0.0
+        reasons = []
+        if g["hbad"] > 0:
+            reasons.append(f"{g['hbad']} unhealthy samples")
+        if g["p1"] < T.MAG_FIELD_LOW:
+            reasons.append(f"field p1 {g['p1']:.0f} mG below {T.MAG_FIELD_LOW:.0f}")
+        if (
+            g["p99"] > T.MAG_FIELD_FAIL
+            or spread >= T.MAG_SPREAD_FAIL
+            or g["ofs"] > T.MAG_OFFSET_FAIL
+        ):
+            st = "FAIL"
+        elif (
+            g["p99"] > T.MAG_FIELD_HIGH
+            or spread >= T.MAG_SPREAD_WARN
+            or g["ofs"] > T.MAG_OFFSET_WARN
+            or g["hbad"] > 0
+            or g["p1"] < T.MAG_FIELD_LOW
+        ):
+            st = "CAUTION"
+        else:
+            st = "PASS"
+        if st == "FAIL" or (st == "CAUTION" and worst == "PASS"):
+            worst = st
+        ev.append(
+            f"MAG {g['i']}: {g['n']} samples, field p1–p99 {g['p1']:.0f}–{g['p99']:.0f} mG "
+            f"(median {g['p50']:.0f}), change {spread:.0f}%, unhealthy {g['hbad']}, "
+            f"max offset {g['ofs']:.0f} mG"
+        )
+        if reasons or spread >= T.MAG_SPREAD_WARN:
+            notes.append(
+                f"MAG {g['i']} change {spread:.0f}%"
+                + (f" ({'; '.join(reasons)})" if reasons else "")
+            )
+    ev.append(
+        f"thresholds: field {T.MAG_FIELD_LOW:.0f}–{T.MAG_FIELD_HIGH:.0f} mG "
+        f"(fail >{T.MAG_FIELD_FAIL:.0f}), change {T.MAG_SPREAD_WARN:.0f}/"
+        f"{T.MAG_SPREAD_FAIL:.0f}%, offsets {T.MAG_OFFSET_WARN:.0f}/{T.MAG_OFFSET_FAIL:.0f} mG"
+    )
+    if worst == "FAIL":
+        if not ctx.flights:
+            ev.append("bench/ground-only log: compass variation downgraded from FAIL to CAUTION")
+            return F(
+                "gps.compass",
+                G,
+                "Compass / magnetometer",
+                "CAUTION",
+                "Ground/bench only — compass field varies: " + "; ".join(notes[:2]),
+                ev,
+            )
+        return F(
+            "gps.compass",
+            G,
+            "Compass / magnetometer",
+            "FAIL",
+            "Compass field is unhealthy or varies too much: " + "; ".join(notes[:2]),
+            ev,
+        )
+    if worst == "CAUTION":
+        return F(
+            "gps.compass",
+            G,
+            "Compass / magnetometer",
+            "CAUTION",
+            "Compass needs attention: " + "; ".join(notes[:2]),
+            ev,
+        )
+    return F(
+        "gps.compass",
+        G,
+        "Compass / magnetometer",
+        "PASS",
+        "Compass field is steady and healthy on all magnetometers",
+        ev,
+    )
+
+
+def compass_throttle(ctx: Context):
+    groups = _mag_groups(ctx)
+    if not groups:
+        return F(
+            "gps.compass_interference",
+            G,
+            "Compass interference",
+            "UNKNOWN",
+            "No magnetometer data in this log",
+            ["MAG records missing"],
+        )
+    p = ctx.p
+    if not p.has("CTUN") or p.col("CTUN", "ThO") is None:
+        return F(
+            "gps.compass_interference",
+            G,
+            "Compass interference",
+            "UNKNOWN",
+            "No throttle data to correlate with the compass",
+            ["CTUN.ThO missing"],
+        )
+    csec = p.sec("CTUN")
+    thr = p.col("CTUN", "ThO") * 100.0
+    ev = []
+    worst = 0.0
+    worst_i = None
+    for g in groups:
+        t = series.interp(g["sec"], csec, thr)
+        finite = np.isfinite(t)
+        low = finite & (t < 20.0)
+        high = finite & (t > 70.0)
+        if low.sum() < 10 or high.sum() < 10:
+            continue
+        lo = float(np.nanmedian(g["vec"][low]))
+        hi = float(np.nanmedian(g["vec"][high]))
+        if lo <= 0:
+            continue
+        chg = (hi - lo) / lo * 100.0
+        ev.append(f"MAG {g['i']}: {lo:.0f} mG at <20% throttle → {hi:.0f} mG at >70% ({chg:+.0f}%)")
+        if abs(chg) > worst:
+            worst, worst_i = abs(chg), g["i"]
+    if worst_i is None:
+        return F(
+            "gps.compass_interference",
+            G,
+            "Compass interference",
+            "UNKNOWN",
+            "Not enough low- and high-throttle compass samples",
+            ["needs magnetometer samples below 20% and above 70% throttle"],
+        )
+    ev.append(
+        f"thresholds: change from low to high throttle ≥{T.MAG_THROTTLE_WARN:.0f}% caution, "
+        f"≥{T.MAG_THROTTLE_FAIL:.0f}% fail"
+    )
+    if worst >= T.MAG_THROTTLE_FAIL:
+        return F(
+            "gps.compass_interference",
+            G,
+            "Compass interference",
+            "FAIL",
+            f"Compass field follows throttle strongly on MAG {worst_i} ({worst:.0f}% change)",
+            ev,
+        )
+    if worst >= T.MAG_THROTTLE_WARN:
+        return F(
+            "gps.compass_interference",
+            G,
+            "Compass interference",
+            "CAUTION",
+            f"Compass field shifts with throttle on MAG {worst_i} ({worst:.0f}% change)",
+            ev,
+        )
+    return F(
+        "gps.compass_interference",
+        G,
+        "Compass interference",
+        "PASS",
+        "Compass field does not follow throttle",
+        ev,
+    )
+
+
 CHECKS = [
     fix_quality,
     loss,
@@ -358,4 +585,6 @@ CHECKS = [
     primary_changes,
     jamming_signature,
     second_receiver,
+    compass,
+    compass_throttle,
 ]

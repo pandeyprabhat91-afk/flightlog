@@ -64,6 +64,7 @@
     appendix: svg('<path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H19v17.5H7.5A2.5 2.5 0 0 0 5 22z"/><path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H19"/>'),
     download: svg('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/>'),
     search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>'),
+    quality: svg('<path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h8M8 17h5"/>'),
   };
 
   /* ---------------- section layout ---------------- */
@@ -79,6 +80,7 @@
     { id: "attitude", label: "Attitude", group: "attitude", icon: "attitude", cluster: "Forensics" },
     { id: "events", label: "Events", group: null, icon: "events", cluster: "Evidence" },
     { id: "integrity", label: "Integrity", group: "integrity", icon: "integrity", cluster: "Evidence" },
+    { id: "quality", label: "Data quality", group: null, icon: "quality", cluster: "Evidence" },
     { id: "allchecks", label: "All checks", group: null, icon: "allchecks", cluster: "Evidence" },
     { id: "appendix", label: "Appendix", group: null, icon: "appendix", cluster: "Evidence" },
   ];
@@ -106,7 +108,7 @@
     eventsState: { filter: "all", q: "", expanded: false, allRendered: false },
     checksFilter: "all", searchSel: -1, searchResults: [],
     chartRange: "flights", evTotal: 0, evUtcBase: null, spyLockUntil: 0, spyScrolling: false,
-    historyError: null,
+    historyError: null, compare: null, compareDone: false,
   };
 
   /* ---------------- analysis helpers ---------------- */
@@ -183,14 +185,16 @@
     const fw = String((a.identity || {}).firmware || "").split(" (")[0];
     fileEl.textContent = `${a.file.name} · ${fw} · ${(a.identity || {}).frame || ""}`;
     fileEl.title = a.file.name;
+    const rangeLabel = state.chartRange === "all" ? "whole log" : state.chartRange === "incident" ? "incident" : "flights";
     act.innerHTML = `
-      <button class="btn toggle ${state.chartRange === "flights" ? "active" : ""}" id="btn-range" aria-pressed="${state.chartRange === "flights"}" title="Charts: flight data only vs the whole log">Charts: ${state.chartRange === "flights" ? "flights" : "whole log"}</button>
+      <button class="btn toggle ${state.chartRange !== "flights" ? "active" : ""}" id="btn-range" aria-pressed="${state.chartRange !== "flights"}" title="Charts range: flight windows → whole log → incident window">Charts: ${rangeLabel}</button>
       <button class="btn toggle ${state.onlyProblems ? "active" : ""}" id="btn-only" aria-pressed="${state.onlyProblems}" title="Hide PASS and UNKNOWN checks">Only problems</button>
       <button class="btn btn-soft" id="btn-pdf">Export PDF</button>
       <button class="btn" id="btn-json">${IC.download} JSON</button>
       <button class="btn btn-brand" id="btn-new">Analyse another</button>`;
     $("#btn-range").onclick = () => {
-      state.chartRange = state.chartRange === "flights" ? "all" : "flights";
+      const order = ["flights", "all", "incident"];
+      state.chartRange = order[(order.indexOf(state.chartRange) + 1) % order.length];
       try { localStorage.setItem("fl_chart_range", state.chartRange); } catch (e) { /* ignore */ }
       renderTopbar();
       if (state.analysis) drawCharts(state.analysis);
@@ -273,7 +277,9 @@
   }
   function parseHash() {
     const m = /^#\/analysis\/([0-9a-f]{16})(?:\/([a-z]+))?/.exec(location.hash || "");
-    return m ? { id: m[1], sec: m[2] || null } : null;
+    if (m) return { kind: "analysis", id: m[1], sec: m[2] || null };
+    const c = /^#\/compare\/([0-9a-f]{16})\/([0-9a-f]{16})/.exec(location.hash || "");
+    return c ? { kind: "compare", a: c[1], b: c[2] } : null;
   }
   function gotoSection(id, fromUser) {
     const a = state.analysis;
@@ -298,6 +304,8 @@
   function goHome() {
     if (state.observer) { state.observer.disconnect(); state.observer = null; }
     state.analysis = null;
+    state.compare = null;
+    closeComparePicker();
     history.replaceState(null, "", location.pathname + location.search);
     closeSearch();
     renderHome();
@@ -312,6 +320,7 @@
       try {
         const a = await api("/api/analysis/" + encodeURIComponent(id));
         state.analysis = a;
+        state.compare = null;
         state.activeSection = section || "overview";
         state.pendingSection = section || null;
         state.eventsState = { filter: "all", q: "", expanded: false, allRendered: false };
@@ -325,7 +334,11 @@
   }
   window.addEventListener("hashchange", () => {
     const h = parseHash();
-    if (!h) { if (state.analysis) renderHomeFromHash(); return; }
+    if (!h) { if (state.analysis || state.compare) renderHomeFromHash(); return; }
+    if (h.kind === "compare") {
+      if (!state.compare || state.compare.a.id !== h.a || state.compare.b.id !== h.b) openCompare(h.a, h.b);
+      return;
+    }
     if (state.analysis && state.analysis.id === h.id) {
       if (h.sec && h.sec !== state.activeSection) gotoSection(h.sec, false);
     } else {
@@ -335,6 +348,7 @@
   function renderHomeFromHash() {
     if (state.observer) { state.observer.disconnect(); state.observer = null; }
     state.analysis = null;
+    state.compare = null;
     renderHome();
   }
 
@@ -527,7 +541,8 @@
     renderRail();
     $("#main").innerHTML = [
       overviewHtml, fixesHtml, flightsHtml, gpsHtml, rcHtml, powerHtml, propulsionHtml,
-      vibrationHtml, attitudeHtml, eventsHtml, integrityHtml, allchecksHtml, appendixHtml,
+      vibrationHtml, attitudeHtml, eventsHtml, integrityHtml, qualityHtml, allchecksHtml,
+      appendixHtml,
     ].map((fn) => fn(a)).join("");
     drawCharts(a);
     bindAnalysis(a);
@@ -606,6 +621,16 @@
       <div class="phases">${cards.map(([k, v, s]) => `<div class="phase"><div class="ph-k">${esc(k)}</div><div class="ph-v">${v}</div>${s ? `<div class="ph-s">${esc(s)}</div>` : ""}</div>`).join("")}</div>`;
   }
 
+
+  function notesCard(a) {
+    const notes = a.notes || "";
+    return `<div class="notes-card">
+      <h3 class="h3">Analyst notes</h3>
+      <textarea id="analyst-notes" class="notes-input" rows="3" placeholder="Add investigator notes for this log (stored locally; included in the PDF and evidence bundle)…">${esc(notes)}</textarea>
+      <div class="notes-row"><button class="btn" id="save-notes">Save notes</button><span class="muted small" id="notes-state">${notes ? "Saved" : "No notes yet"}</span></div>
+    </div>`;
+  }
+
   function overviewHtml(a) {
     const v = String((a.headline || {}).verdict || "UNKNOWN").toLowerCase();
     const fl = flightsOf(a);
@@ -668,6 +693,12 @@
       </div>
       <p class="lead">${esc((a.narrative || {}).what_happened || "")}</p>
       ${(a.warnings || []).length ? `<div class="callout info"><div class="callout-title">Notes on this log</div><ul>${a.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
+      ${notesCard(a)}
+      <div class="tools-row">
+        <button class="btn" id="btn-compare2">Compare with another log</button>
+        <a class="btn" href="/api/analysis/${encodeURIComponent(a.id)}/bundle" download>Evidence bundle (ZIP)</a>
+        <a class="btn btn-line" href="/api/analysis/${encodeURIComponent(a.id)}/export/csv" download>Series CSV</a>
+      </div>
       <div class="cats">${cats}</div>
       <div class="stats">
         ${stat(IC.flights, "c0", fmtT(airS), "airborne", fl.length + " flight" + (fl.length === 1 ? "" : "s"))}
@@ -774,6 +805,116 @@
     </section>`;
   }
 
+
+  function trackMapHtml(a) {
+    const tr = a.track || {};
+    const id = encodeURIComponent(a.id || "");
+    const exp = `<div class="export-row"><span class="small muted">Export:</span>
+      <a class="btn btn-line btn-sm" href="/api/analysis/${id}/export/kml" download>KML</a>
+      <a class="btn btn-line btn-sm" href="/api/analysis/${id}/export/gpx" download>GPX</a>
+      <a class="btn btn-line btn-sm" href="/api/analysis/${id}/export/geojson" download>GeoJSON</a>
+      <a class="btn btn-line btn-sm" href="/api/analysis/${id}/export/csv" download>Series CSV</a></div>`;
+    if (!tr.available || !(tr.t || []).length) {
+      return `<div class="callout info"><div class="callout-title">Flight track</div>No position data in this log.${exp}</div>`;
+    }
+    const lat = tr.lat || [], lng = tr.lng || [], rel = tr.rel_m || [], spd = tr.spd_ms || [], ts = tr.t || [];
+    const home = tr.home || { lat: lat[0], lng: lng[0] };
+    const hlat = +home.lat, hlng = +home.lng;
+    const kx = 111320 * Math.cos(hlat * Math.PI / 180), ky = 110540;
+    const raw = [];
+    for (let i = 0; i < lat.length; i++) {
+      if (!isNum(lat[i]) || !isNum(lng[i])) continue;
+      raw.push({ x: (lng[i] - hlng) * kx, y: (lat[i] - hlat) * ky, t: ts[i], rel: isNum(rel[i]) ? +rel[i] : null, spd: isNum(spd[i]) ? +spd[i] : null, lat: lat[i], lng: lng[i] });
+    }
+    if (raw.length < 2) return `<div class="callout info"><div class="callout-title">Flight track</div>Not enough position fixes.${exp}</div>`;
+    const dists = raw.map((p) => Math.hypot(p.x, p.y)).sort((x, y) => x - y);
+    const p95 = dists[Math.floor(dists.length * 0.95)] || dists[dists.length - 1];
+    const cutoff = Math.max(2000, p95 * 3);
+    const inliers = raw.filter((p) => Math.hypot(p.x, p.y) <= cutoff);
+    const omitted = raw.length - inliers.length;
+    const pts = inliers.length >= Math.max(20, raw.length * 0.5) ? inliers : raw;
+    const stride = Math.max(1, Math.ceil(pts.length / 600));
+    const draw = [];
+    for (let i = 0; i < pts.length; i += stride) draw.push(pts[i]);
+    if (draw[draw.length - 1] !== pts[pts.length - 1]) draw.push(pts[pts.length - 1]);
+    const mission = (a.mission || []).filter((m) => m.lat != null && m.lng != null).map((m) => ({ ...m, x: (m.lng - hlng) * kx, y: (m.lat - hlat) * ky }));
+    const markers = (a.markers || []).filter((m) => ["takeoff", "impact", "fall_start", "crash_disarm"].includes(m.kind));
+    const markerPts = markers.map((m) => {
+      let best = null, bd = 1e30;
+      for (const p of raw) { const d = Math.abs(p.t - m.t); if (d < bd) { bd = d; best = p; } }
+      return best ? { ...m, x: best.x, y: best.y } : null;
+    }).filter(Boolean);
+    const est = tr.last_estimate ? { x: (tr.last_estimate.lng - hlng) * kx, y: (tr.last_estimate.lat - hlat) * ky } : null;
+    const xs = draw.map((p) => p.x).concat(mission.map((m) => m.x)).concat([0]);
+    const ys = draw.map((p) => p.y).concat(mission.map((m) => m.y)).concat([0]);
+    if (est) { xs.push(est.x); ys.push(est.y); }
+    let minx = Math.min.apply(null, xs), maxx = Math.max.apply(null, xs), miny = Math.min.apply(null, ys), maxy = Math.max.apply(null, ys);
+    if (maxx - minx < 10) { minx -= 10; maxx += 10; }
+    if (maxy - miny < 10) { miny -= 10; maxy += 10; }
+    const W = 760, H = 320, pad = 34;
+    const sc = Math.min((W - 2 * pad) / (maxx - minx), (H - 2 * pad) / (maxy - miny));
+    const ox = pad + ((W - 2 * pad) - (maxx - minx) * sc) / 2;
+    const oy = pad + ((H - 2 * pad) - (maxy - miny) * sc) / 2;
+    const X = (x) => ox + (x - minx) * sc;
+    const Y = (y) => H - oy - (y - miny) * sc;
+    const relVals = draw.map((p) => p.rel).filter((v) => v != null);
+    const useRel = relVals.length >= 2;
+    const relSorted = relVals.slice().sort((a, b) => a - b);
+    const lo = useRel ? relSorted[Math.floor(relSorted.length * 0.02)] : 0;
+    const hi = useRel ? relSorted[Math.min(relSorted.length - 1, Math.floor(relSorted.length * 0.98))] : 0;
+    const cols = ["#2E8C7E", "#1D7F93", "#6C4BD1", "#C97A0A", "#B03A2E"];
+    const bucket = (p) => {
+      if (!useRel || p.rel == null) return 1;
+      return Math.min(cols.length - 1, Math.floor(((p.rel - lo) / Math.max(1e-9, hi - lo)) * cols.length));
+    };
+    let lines = "";
+    for (let i = 1; i < draw.length; i++) {
+      const p0 = draw[i - 1], p1 = draw[i];
+      lines += `<line x1="${X(p0.x).toFixed(1)}" y1="${Y(p0.y).toFixed(1)}" x2="${X(p1.x).toFixed(1)}" y2="${Y(p1.y).toFixed(1)}" stroke="${cols[bucket(p1)]}" stroke-width="2" stroke-linecap="round"/>`;
+    }
+    let grid = "";
+    for (let i = 1; i < 4; i++) {
+      grid += `<line x1="${pad}" x2="${W - pad}" y1="${(H * i / 4).toFixed(0)}" y2="${(H * i / 4).toFixed(0)}" stroke="#EDF0F4" stroke-width="1"/>`;
+      grid += `<line y1="${pad}" y2="${H - pad}" x1="${(W * i / 4).toFixed(0)}" x2="${(W * i / 4).toFixed(0)}" stroke="#EDF0F4" stroke-width="1"/>`;
+    }
+    let mk = "";
+    const mc = { takeoff: "#0C831F", impact: "#C92A2A", fall_start: "#C92A2A", crash_disarm: "#6C4BD1" };
+    markerPts.forEach((m) => {
+      mk += `<circle cx="${X(m.x).toFixed(1)}" cy="${Y(m.y).toFixed(1)}" r="4.5" fill="${mc[m.kind] || "#8A94A3"}" stroke="#fff" stroke-width="1.5"><title>${esc(m.label || m.kind)} (T+${fmt(m.t, 1)} s)</title></circle>`;
+    });
+    mission.forEach((m) => {
+      mk += `<g><rect x="${(X(m.x) - 5).toFixed(1)}" y="${(Y(m.y) - 5).toFixed(1)}" width="10" height="10" rx="2" fill="#6C4BD1"><title>WP ${esc(m.num)} · ${esc(m.label)}${m.alt_m != null ? " · " + esc(m.alt_m) + " m " + esc(m.alt_ref || "") : ""}</title></rect><text x="${(X(m.x) + 7).toFixed(1)}" y="${(Y(m.y) + 3).toFixed(1)}" font-size="9" fill="#6C4BD1">${esc(m.num)}</text></g>`;
+    });
+    mk += `<circle cx="${X(0).toFixed(1)}" cy="${Y(0).toFixed(1)}" r="4" fill="#0C831F" stroke="#fff" stroke-width="1.5"><title>Home</title></circle>`;
+    if (est) mk += `<g><line x1="${(X(est.x) - 5).toFixed(1)}" y1="${(Y(est.y) - 5).toFixed(1)}" x2="${(X(est.x) + 5).toFixed(1)}" y2="${(Y(est.y) + 5).toFixed(1)}" stroke="#B03A2E" stroke-width="2"/><line x1="${(X(est.x) - 5).toFixed(1)}" y1="${(Y(est.y) + 5).toFixed(1)}" x2="${(X(est.x) + 5).toFixed(1)}" y2="${(Y(est.y) - 5).toFixed(1)}" stroke="#B03A2E" stroke-width="2"><title>Extrapolated end ±${esc(tr.last_estimate.uncertainty_m)} m</title></line></g>`;
+    const svg = `<svg viewBox="0 0 ${W} ${H}" class="fl-map-svg" role="img" aria-label="Flight track map">
+      ${grid}<rect x="${pad}" y="${pad}" width="${W - 2 * pad}" height="${H - 2 * pad}" fill="none" stroke="#D5DDE3" stroke-width="1"/>
+      ${lines}${mk}
+      <text x="${W - pad - 6}" y="${pad + 14}" text-anchor="end" font-size="10" fill="#55606C">N ↑</text>
+      <text x="${pad + 4}" y="${H - 8}" font-size="10" fill="#55606C">${(maxx - minx).toFixed(0)} m across</text>
+    </svg>`;
+    const note = omitted ? `<div class="small muted">${omitted} outlying fix(es) beyond ${fmtInt(cutoff)} m from home omitted from the map scale.</div>` : "";
+    const estTxt = tr.last_estimate ? `<div class="small muted">Extrapolated end: ${fmt(tr.last_estimate.uncertainty_m, 0)} m uncertainty from ${fmt(tr.last_estimate.dt_s, 1)} s after last fix.</div>` : "";
+    return `<div class="chart-card map-card">
+      <h4>Flight track <span>${esc(tr.source || "")} · ${fmtInt(tr.count)} fixes · colour = ${useRel ? "height above home" : "flight path"}</span></h4>
+      <div class="fl-map">${svg}</div>
+      <div class="map-legend"><span><i style="background:#0C831F"></i>home</span><span><i style="background:#6C4BD1"></i>planned waypoint</span>${est ? '<span><i class="mx" style="color:#B03A2E"></i>extrapolated end</span>' : ""}<span class="muted">${useRel ? `height ${fmt(lo, 0)}–${fmt(hi, 0)} m` : ""}</span></div>
+      ${note}${estTxt}${exp}
+    </div>`;
+  }
+
+  function missionHtml(a) {
+    const ms = a.mission || [];
+    if (!ms.length) return "";
+    const rows = ms.map((m) => `<tr>
+      <td class="num">${esc(m.num)}</td><td>${esc(m.label)}</td>
+      <td class="mono">${m.lat != null ? fmt(m.lat, 5) + ", " + fmt(m.lng, 5) : "—"}</td>
+      <td>${m.alt_m != null ? fmt(m.alt_m, 0) + " m " + esc(m.alt_ref || "") : "—"}</td>
+      <td>${m.closest_m != null ? (m.reached ? "reached" : "closest " + fmt(m.closest_m, 0) + " m") + " at " + fmtT(m.closest_t) : "—"}</td></tr>`).join("");
+    return `<h3 class="h3">Mission waypoints <span class="h3s">${ms.length} planned command(s) · closest-approach measured on the logged track</span></h3>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th class="num">#</th><th>Command</th><th>Lat, Lng</th><th>Alt</th><th>Closest approach</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+
   /* ---------------- GPS ---------------- */
   function gpsHtml(a) {
     const ck = check(a, "gps.jamming_signature");
@@ -800,6 +941,8 @@
         [fmt(r0.hacc_max, 2) + " / " + fmt(r0.vacc_max, 2) + " m", "HAcc / VAcc max"],
         [fmt(r0.lost_fix_s, 1) + " s", "lost fix", lost.length + " interval(s)"],
         [String(jumps.length), "position jumps"])}
+      ${trackMapHtml(a)}
+      ${missionHtml(a)}
       <div class="grid2">
         ${hasLine(gp.nsats) ? `<div class="chart-card"><h4>Satellites in view</h4><div class="chart-box" id="ch-nsats"></div></div>` : ""}
         ${hasLine(gp.hdop) ? `<div class="chart-card"><h4>HDOP <span>lower is better</span></h4><div class="chart-box" id="ch-hdop"></div></div>` : ""}
@@ -831,9 +974,12 @@
     const callout = lq && lq.status !== "PASS"
       ? `<div class="callout"><div class="callout-title">What this log cannot answer</div>${esc(lq.summary)}
           <ul>${(lq.evidence || []).map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : "";
+    const rs = (a.series || {}).rc || {};
+    const hasRcLine = Object.keys(rs).some((k) => hasLine(rs[k]));
     return `${secOpen("rc", "RC link", "receiver presence, failsafe configuration, and whether jamming can be assessed", secStatChip(a, "rc"))}
       <div class="verdict-line">${chip(verdict ? verdict.status : "UNKNOWN")}<span>${esc(verdict ? verdict.summary : "")}</span></div>
       <dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+      ${hasRcLine ? `<div class="chart-card"><h4>RC input channels (µs) <span>first four channels — pilot stick and switch activity</span></h4><div class="chart-box" id="ch-rc"></div></div>` : ""}
       ${callout}
       <h3 class="h3">RC checks</h3>${areaChecks(a, "rc")}
     </section>`;
@@ -897,6 +1043,18 @@
   }
 
   /* ---------------- vibration ---------------- */
+
+  function spectrumHtml(a) {
+    const spec = (a.metrics || {}).spectrum;
+    if (!spec || !spec.series || !(spec.freq_hz || []).length) {
+      return `<div class="callout info"><div class="callout-title">Raw accelerometer spectrum</div>No raw IMU batch samples (ISBH/ISBD) in this log — frequency spectrum not available.</div>`;
+    }
+    const peaks = spec.peaks || [];
+    const rows = peaks.map((p) => `<tr><td>IMU ${esc(p.instance)}</td><td>${esc(p.axis)}</td><td class="num">${fmt(p.freq_hz, 1)} Hz</td><td class="num">${fmt(p.rel_db, 1)} dB</td></tr>`).join("");
+    return `<div class="chart-card"><h4>Raw accelerometer spectrum <span>Welch, ${fmtInt(spec.blocks)} blocks @ ${fmt(spec.sample_rate_hz, 0)} Hz · relative dB</span></h4><div class="chart-box" id="ch-spectrum"></div></div>
+      ${rows ? `<h3 class="h3">Spectrum peaks <span class="h3s">relative to the strongest peak; batch-sampler units are unscaled</span></h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>IMU</th><th>Axis</th><th class="num">Frequency</th><th class="num">Relative level</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}`;
+  }
+
   function vibrationHtml(a) {
     const v = (a.metrics || {}).vibe || {};
     const per = v.per_imu || {};
@@ -918,6 +1076,7 @@
       ${hasVibe ? `<div class="chart-card"><h4>VIBE Z per IMU (m/s²) <span>30 = concern, 60 = fail</span></h4><div class="chart-box" id="ch-vibe"></div></div>` : ""}
       ${keys.length ? `<h3 class="h3">Per-IMU summary</h3>
         <div class="tbl-wrap"><table class="tbl"><thead><tr><th>IMU</th><th class="num">mean Z</th><th class="num">max Z in flight</th><th class="num">peak Z</th><th class="num">clip counter Δ</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+      ${spectrumHtml(a)}
       <h3 class="h3">Vibration & EKF checks</h3>${areaChecks(a, "vibration")}
     </section>`;
   }
@@ -1031,6 +1190,35 @@
     </section>`;
   }
 
+
+  /* ---------------- data quality ---------------- */
+  function qualityHtml(a) {
+    const q = a.data_quality || {};
+    const ck = q.checks || {};
+    const streams = q.streams || [];
+    const gaps = q.gaps || [];
+    const frozen = q.frozen || [];
+    const unknown = ck.unknown_items || [];
+    const streamRows = streams.map((x) => `<span class="${x.count ? "" : "muted"}">${esc(x.label)} ${x.count ? "<b>" + fmtInt(x.count) + "</b>" : "—"}</span>`).join("");
+    const gapTbl = gaps.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Message</th><th class="num">Normal interval</th><th class="num">Gaps</th><th class="num">Max gap</th><th class="num">First max at</th></tr></thead><tbody>${gaps.map((g) => `<tr><td class="mono">${esc(g.message)}</td><td class="num">${fmt(g.normal_s, 2)} s</td><td class="num">${esc(g.gaps)}</td><td class="num">${fmt(g.max_gap_s, 1)} s</td><td class="num mono">${fmtT(g.at_t)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="small muted">No recording gaps detected in the checked streams.</div>`;
+    const unkRows = unknown.map((u) => `<div class="unk-row"><span class="check-id">${esc(u.id)}</span><b>${esc(u.title)}</b><span class="muted">${esc(u.reason)}</span></div>`).join("");
+    return `${secOpen("quality", "Data quality & coverage", "what this log can and cannot prove — gaps, frozen sensors and checks that could not run", "")}
+      ${kpis(
+        [fmtInt(q.records), "records decoded"], [q.span_s != null ? fmtT(q.span_s) : "—", "log span"],
+        [`${q.streams_present || 0}/${q.streams_checked || 0}`, "key streams logged"],
+        [`${ck.FAIL || 0} / ${ck.CAUTION || 0}`, "fail / caution", `${ck.PASS || 0} pass · ${ck.UNKNOWN || 0} unknown`],
+        [String(gaps.length), "streams with gaps", frozen.length ? frozen.length + " frozen" : ""],
+        [(q.spectrum || {}).available ? fmtInt(q.spectrum.blocks) : "—", "raw IMU batch blocks", (q.spectrum || {}).available ? "spectrum available" : "no ISBH/ISBD"])}
+      <h3 class="h3">Stream coverage</h3>
+      <div class="chips-row stream-chips">${streamRows}</div>
+      ${(q.missing || []).length ? `<div class="callout info"><div class="callout-title">Not logged in this file</div>${esc((q.missing || []).join(", "))} — related checks report UNKNOWN rather than passing silently.</div>` : ""}
+      <h3 class="h3">Recording gaps (dropouts)</h3>${gapTbl}
+      ${frozen.length ? `<h3 class="h3">Frozen streams</h3><div class="callout info">${frozen.map((f) => `<div>• ${esc(f)}</div>`).join("")}</div>` : ""}
+      <h3 class="h3">Not assessable from this log (${unknown.length})</h3>
+      ${unkRows || `<div class="small muted">Every check could be evaluated.</div>`}
+    </section>`;
+  }
+
   /* ---------------- all checks ---------------- */
   function allchecksHtml(a) {
     const all = a.checks || [];
@@ -1077,6 +1265,12 @@
       ["Boot banners", String(id.boot_banners)], ["Timer resets", String(id.timer_resets)],
       ["File size", fmtBytes(f.size)], ["SHA-256", f.sha256], ["Analysed", f.analysed_at],
     ];
+    const env = (a.metrics || {}).environment || {};
+    if (isNum(env.pressure_pa)) kv.push(["Baro pressure", fmt(env.pressure_pa, 0) + " Pa"]);
+    if (isNum(env.board_temp_c)) kv.push(["Board temperature", fmt(env.board_temp_c, 1) + " °C"]);
+    if (isNum(env.pressure_altitude_m)) kv.push(["Pressure altitude", fmt(env.pressure_altitude_m, 0) + " m"]);
+    if (isNum(env.density_altitude_m)) kv.push(["Density altitude", fmt(env.density_altitude_m, 0) + " m"]);
+    if (env.note) kv.push(["Environment note", env.note]);
     return `${secOpen("appendix", "Appendix", "aircraft identity, parameters, record counts and method", "")}
       <dl class="kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v == null ? "—" : v)}</dd>`).join("")}</dl>
       <details class="block"><summary>Relevant parameters (${pkeys.length})</summary>
@@ -1089,10 +1283,38 @@
   }
 
   /* ---------------- charts ---------------- */
+  function incidentCenter(a) {
+    const marks = a.markers || [];
+    for (const k of ["impact", "crash_disarm", "fall_start"]) {
+      const m = marks.find((x) => x.kind === k);
+      if (m) return m.t;
+    }
+    const bad = flightsOf(a).find((f) => ["fell", "tip_over", "cut_off"].includes(f.outcome));
+    if (bad) return bad.end_s;
+    return (a.identity || {}).span_s || 0;
+  }
+
   function chartClipWins(a) {
-    if (state.chartRange !== "flights") return null;
+    if (state.chartRange === "all") return null;
+    if (state.chartRange === "incident") {
+      const span = (a.identity || {}).span_s || 0;
+      const c = incidentCenter(a);
+      const lo = Math.max(0, c - 30);
+      const hi = Math.min(span || c + 10, c + 10);
+      return [[lo, Math.max(lo + 1, hi)]];
+    }
     const wins = flightsOf(a).map((f) => [f.start_s, f.end_s]);
     return wins.length ? wins : null;
+  }
+
+  function chartDomain(a, wins) {
+    const span = (a.identity || {}).span_s || 1;
+    if (wins && wins.length) {
+      const starts = wins.map((w) => w[0]);
+      const ends = wins.map((w) => w[1]);
+      return [Math.min.apply(null, starts), Math.max.apply(null, ends)];
+    }
+    return [0, span || 1];
   }
 
   function clipLine(line, wins) {
@@ -1111,12 +1333,16 @@
   function drawCharts(a) {
     const s = a.series || {};
     const wins = chartClipWins(a);
+    const domain = chartDomain(a, wins);
     const rawLine = lineSrc;
     const src = (ln) => clipLine(rawLine(ln), wins);
     const inWins = (t) => !wins || wins.some((w) => t >= w[0] - 1 && t <= w[1] + 1);
     const markers = (a.markers || []).filter((m) => inWins(m.t));
     const mk = (kinds) => markers.filter((m) => kinds.indexOf(m.kind) >= 0);
-    const chart = (id, spec) => { const el = document.getElementById(id); if (el && window.FLChart) window.FLChart.line(el, spec); };
+    const chart = (id, spec) => {
+      const el = document.getElementById(id);
+      if (el && window.FLChart) window.FLChart.line(el, Object.assign({ tDomain: domain }, spec));
+    };
 
     const alt = s.alt || {};
     const altLines = [];
@@ -1170,6 +1396,153 @@
     if (hasLine(att.roll)) aLines.push(Object.assign(src(att.roll), { name: "roll", color: C.brand }));
     if (hasLine(att.pitch)) aLines.push(Object.assign(src(att.pitch), { name: "pitch", color: C.teal }));
     if (aLines.length) chart("ch-att", { lines: aLines, height: 200, label: "Attitude chart" });
+
+    const rc = s.rc || {};
+    const rcLines = [];
+    [["c1", "C1", C.brand], ["c2", "C2", C.teal], ["c3", "C3", C.violet], ["c4", "C4", C.amber]].forEach(([k, name, color]) => {
+      const ln = src(rc[k]);
+      if (hasLine(ln)) rcLines.push(Object.assign(ln, { name, color, width: 1.6 }));
+    });
+    if (rcLines.length) chart("ch-rc", { lines: rcLines, height: 200, label: "RC input chart" });
+
+    const specEl = document.getElementById("ch-spectrum");
+    const spec = (a.metrics || {}).spectrum;
+    if (specEl && window.FLChart && spec && spec.series && (spec.freq_hz || []).length) {
+      const peaks = spec.peaks || [];
+      const axisOf = {};
+      peaks.forEach((p) => { const k = String(p.instance); if (!(k in axisOf)) axisOf[k] = p.axis || "z"; });
+      const cols = [C.brand, C.teal, C.violet, C.green];
+      const keys = Object.keys(spec.series).sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+      const specLines = keys.map((inst, i) => {
+        const ax = axisOf[inst] || "z";
+        const vals = (spec.series[inst] || {})[ax] || [];
+        return { t: spec.freq_hz, v: vals, name: "IMU " + inst + " " + ax, color: cols[i % cols.length], width: 1.8 };
+      }).filter((l) => l.v.length);
+      if (specLines.length) window.FLChart.line(specEl, { lines: specLines, height: 220, label: "Raw accelerometer spectrum" });
+    }
+  }
+
+  /* ---------------- compare ---------------- */
+  function closeComparePicker() {
+    const m = $("#cmp-picker");
+    if (m) m.remove();
+    document.removeEventListener("keydown", onCmpKey);
+  }
+  function onCmpKey(e) { if (e.key === "Escape") closeComparePicker(); }
+
+  async function openComparePicker() {
+    if (!state.analysis) return;
+    closeComparePicker();
+    const cur = state.analysis.id;
+    const wrap = document.createElement("div");
+    wrap.className = "cmp-modal";
+    wrap.id = "cmp-picker";
+    wrap.setAttribute("role", "dialog");
+    wrap.setAttribute("aria-modal", "true");
+    wrap.setAttribute("aria-label", "Compare with another analysis");
+    wrap.innerHTML = `<div class="cmp-card"><div class="cmp-head"><h3>Compare with…</h3><button class="btn btn-line btn-sm" id="cmp-close" aria-label="Close">✕</button></div><div id="cmp-list" class="cmp-list">Loading saved analyses…</div></div>`;
+    document.body.appendChild(wrap);
+    document.addEventListener("keydown", onCmpKey);
+    $("#cmp-close").onclick = closeComparePicker;
+    wrap.onclick = (e) => { if (e.target === wrap) closeComparePicker(); };
+    let list = [];
+    try { list = await api("/api/history"); } catch (e) { $("#cmp-list").textContent = e.message; return; }
+    const others = (list || []).filter((x) => x.id !== cur);
+    const box = $("#cmp-list");
+    if (!others.length) {
+      box.innerHTML = '<div class="empty">No other saved analyses yet — analyse another log first.</div>';
+      return;
+    }
+    box.innerHTML = others.map((e) => `<button class="cmp-opt" data-id="${esc(e.id)}">
+        <span class="cmp-opt-top">${chip(e.verdict)}<b>${esc(e.name)}</b></span>
+        <span class="cmp-opt-head">${esc(e.headline || "")}</span>
+        <span class="small muted">${esc((e.analysed_at || "").replace("T", " ").slice(0, 16))}</span>
+      </button>`).join("");
+    $$(".cmp-opt", box).forEach((b) => {
+      b.onclick = () => {
+        const other = (list || []).find((x) => x.id === b.getAttribute("data-id"));
+        const curEntry = (list || []).find((x) => x.id === cur);
+        const t1 = (other && other.analysed_at) || "";
+        const t2 = (curEntry && curEntry.analysed_at) || "";
+        const [a, bb] = t1 <= t2 ? [other.id, cur] : [cur, other.id];
+        closeComparePicker();
+        location.hash = "#/compare/" + a + "/" + bb;
+      };
+    });
+  }
+
+  function openCompare(idA, idB) {
+    return (async () => {
+      if (state.observer) { state.observer.disconnect(); state.observer = null; }
+      state.analysis = null;
+      state.compare = null;
+      closeComparePicker();
+      document.body.dataset.view = "compare";
+      const fileEl = $("#topbar-file");
+      const act = $("#topbar-actions");
+      fileEl.textContent = "Comparing analyses…";
+      fileEl.title = "";
+      act.innerHTML = '<button class="btn" id="btn-cmp-home">Home</button>';
+      $("#btn-cmp-home").onclick = goHome;
+      $("#rail").innerHTML = "";
+      $("#main").innerHTML = '<div class="loading">Comparing analyses…</div>';
+      try {
+        const cmp = await api("/api/compare/" + encodeURIComponent(idA) + "/" + encodeURIComponent(idB));
+        state.compare = cmp;
+        fileEl.textContent = "Compare: " + (cmp.a.name || "earlier") + " → " + (cmp.b.name || "later");
+        $("#main").innerHTML = compareHtml(cmp);
+        window.scrollTo(0, 0);
+      } catch (e) {
+        $("#main").innerHTML = `<section class="sec" id="sec-compare"><div class="callout err"><div class="callout-title">Could not compare</div>${esc(e.message)}</div></section>`;
+      }
+    })();
+  }
+
+  function compareHtml(c) {
+    const idf = c.identity || {};
+    const mism = [];
+    if (!idf.firmware_same) mism.push(`Firmware differs: ${esc(idf.firmware_a || "—")} → ${esc(idf.firmware_b || "—")}`);
+    if (!idf.frame_same) mism.push(`Frame differs: ${esc(idf.frame_a || "—")} → ${esc(idf.frame_b || "—")}`);
+    if (!idf.vehicle_same) mism.push(`Vehicle differs: ${esc(idf.vehicle_a || "—")} → ${esc(idf.vehicle_b || "—")}`);
+    const tag = (ch) => {
+      const label = { worse: "worse", better: "better", changed: "changed", same: "same", not_comparable: "not comparable" }[ch] || ch;
+      return `<span class="cmp-tag ct-${esc(ch)}">${esc(label)}</span>`;
+    };
+    const fmtV = (v, d) => { if (!isNum(v)) return "—"; return d === 0 ? fmtInt(v) : fmt(v, d); };
+    const mrows = (c.measurements || []).map((m) => {
+      const delta = isNum(m.delta) ? (m.delta > 0 ? "+" : "") + fmtV(m.delta, m.decimals) : "—";
+      return `<tr class="${m.change === "worse" ? "row-worse" : m.change === "better" ? "row-better" : ""}">
+        <td>${esc(m.label)}</td><td class="num">${fmtV(m.a, m.decimals)}${m.unit ? " " + esc(m.unit) : ""}</td>
+        <td class="num">${fmtV(m.b, m.decimals)}${m.unit ? " " + esc(m.unit) : ""}</td>
+        <td class="num">${delta}</td><td>${m.change === "not_comparable" ? `<span class="small muted">${esc(m.reason || "")}</span>` : tag(m.change)}</td></tr>`;
+    }).join("");
+    const prows = (c.parameters || []).map((p) => `<tr><td class="mono">${esc(p.key)}</td><td class="num">${p.a == null ? "—" : esc(p.a)}</td><td class="num">${p.b == null ? "—" : esc(p.b)}</td><td><span class="cmp-tag ct-changed">${esc(p.change)}</span></td></tr>`).join("");
+    const crows = (c.checks || []).filter((x) => x.change !== "same").map((x) => `<tr>
+      <td>${x.a ? chip(x.a) : '<span class="small muted">absent</span>'}</td><td>${x.b ? chip(x.b) : '<span class="small muted">absent</span>'}</td>
+      <td><b>${esc(x.title)}</b><div class="small muted">${esc(x.id || "")} · ${esc((x.summary_b || x.summary_a || "").slice(0, 160))}</div></td>
+      <td><span class="cmp-tag ct-${esc(x.change)}">${esc(x.change)}</span></td></tr>`).join("");
+    const A = c.a || {}, B = c.b || {};
+    const nameA = `<a href="#/analysis/${esc(A.id)}">${esc(A.name || A.id)}</a>`;
+    const nameB = `<a href="#/analysis/${esc(B.id)}">${esc(B.name || B.id)}</a>`;
+    return `<section class="sec compare-view" id="sec-compare">
+      <div class="sec-head"><div class="sec-ic" aria-hidden="true">${IC.quality}</div><div class="sec-title-wrap"><h2>Compare flights</h2>
+        <div class="sec-sub">${nameA} → ${nameB} · later/earlier order matters</div></div></div>
+      <div class="verdict-banner st-caution"><div class="vb-body">
+        <div class="vb-kicker">COMPARISON · A → B</div>
+        <div class="vb-title">${esc(A.headline || "")} → ${esc(B.headline || "")}</div>
+        <div class="vb-sum">Two flights are not a controlled experiment — read changes alongside what was actually flown.</div>
+      </div></div>
+      ${mism.length ? `<div class="callout err"><div class="callout-title">Identity mismatch</div>${mism.map((x) => `<div>${x}</div>`).join("")}</div>` : '<div class="callout info"><div class="callout-title">Identity</div>Same airframe family and firmware in both logs.</div>'}
+      ${kpis([String(c.summary.worse), "measurements worse"], [String(c.summary.better), "measurements better"],
+        [String(c.summary.appeared), "findings appeared"], [String(c.summary.resolved), "findings resolved"],
+        [String(c.summary.params_changed), "parameters changed"])}
+      <h3 class="h3">Measurements</h3>
+      <div class="tbl-wrap"><table class="tbl cmp-tbl"><thead><tr><th>Measurement</th><th class="num">Earlier (A)</th><th class="num">Later (B)</th><th class="num">Δ</th><th>Change</th></tr></thead><tbody>${mrows}</tbody></table></div>
+      <h3 class="h3">Findings that changed <span class="h3s">${crows ? "" : "none changed"}</span></h3>
+      ${crows ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>A</th><th>B</th><th>Check</th><th>Change</th></tr></thead><tbody>${crows}</tbody></table></div>` : '<div class="small muted">Every check present in both logs has the same status.</div>'}
+      <h3 class="h3">Parameters changed <span class="h3s">learned/calibrated values excluded</span></h3>
+      ${prows ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Parameter</th><th class="num">Earlier</th><th class="num">Later</th><th>Change</th></tr></thead><tbody>${prows}</tbody></table></div>` : '<div class="small muted">No configuration parameter changes between the two logs.</div>'}
+    </section>`;
   }
 
   /* ---------------- interactions ---------------- */
@@ -1210,6 +1583,33 @@
       };
     });
     if (state.checksFilter !== "all") applyChecksFilter();
+
+    const cmp2 = $("#btn-compare2");
+    if (cmp2) cmp2.onclick = openComparePicker;
+    const saveNotes = $("#save-notes");
+    if (saveNotes) {
+      saveNotes.onclick = async () => {
+        const ta = $("#analyst-notes");
+        const st = $("#notes-state");
+        if (!ta || !state.analysis) return;
+        saveNotes.disabled = true;
+        if (st) st.textContent = "Saving…";
+        try {
+          const r = await api("/api/analysis/" + encodeURIComponent(state.analysis.id) + "/notes", {
+            method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ notes: ta.value }),
+          });
+          state.analysis.notes = r.notes || "";
+          if (st) st.textContent = "Saved";
+          toast("Notes saved");
+        } catch (e) {
+          if (st) st.textContent = "Save failed";
+          toast("Could not save notes: " + e.message);
+        } finally {
+          saveNotes.disabled = false;
+        }
+      };
+    }
   }
 
   function flashCheck(id) {
@@ -1389,12 +1789,14 @@
   /* ---------------- boot ---------------- */
   try {
     state.onlyProblems = localStorage.getItem("fl_only_problems") === "1";
-    state.chartRange = localStorage.getItem("fl_chart_range") === "all" ? "all" : "flights";
+    const cr = localStorage.getItem("fl_chart_range");
+    state.chartRange = cr === "all" || cr === "incident" ? cr : "flights";
   } catch (e) { /* storage unavailable */ }
   try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (e) { /* ignore */ }
   initSearch();
   initGlobal();
   const initial = parseHash();
-  if (initial) openAnalysis(initial.id, initial.sec);
+  if (initial && initial.kind === "compare") openCompare(initial.a, initial.b);
+  else if (initial) openAnalysis(initial.id, initial.sec);
   else renderHome();
 })();

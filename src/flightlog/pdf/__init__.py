@@ -561,6 +561,17 @@ def _what_happened(a: dict, st: dict) -> list:
                 )
             )
     story.extend(_warnings_callout(a.get("warnings") or [], st))
+    notes = str(a.get("notes") or "").strip()
+    if notes:
+        _sub(story, st, "Analyst notes")
+        story.append(
+            _panel(
+                [Paragraph(_esc(notes).replace("\n", "<br/>"), st["small"])],
+                bg=PANEL,
+                border=CYAN,
+                pad=7,
+            )
+        )
     return story
 
 
@@ -732,6 +743,66 @@ def _nav_page(a: dict, st: dict, imgs: dict, status: str | None) -> list:
         ("EKF innovation outliers", str(inn.get("outliers", "—"))),
     ]
     story.append(_kv_table(kv, st))
+    tr = a.get("track") or {}
+    if tr.get("available") and tr.get("t"):
+        _sub(story, st, "Flight track")
+        _chart(
+            story,
+            st,
+            imgs.get("track"),
+            f"Local-plane track ({tr.get('count', 0)} fixes, {tr.get('source', '')}); "
+            "distance scale is approximate away from home.",
+        )
+        est = tr.get("last_estimate")
+        if est:
+            story.append(
+                Paragraph(
+                    f"Extrapolated end position: {_fmt(est.get('lat'), 6)}, "
+                    f"{_fmt(est.get('lng'), 6)} at t={_fmt_t(est.get('t'))} "
+                    f"(±{_fmt(est.get('uncertainty_m'), 0, 'm')}; "
+                    f"{_esc(est.get('method', ''))}).",
+                    st["small"],
+                )
+            )
+            story.append(Spacer(1, 5))
+    mission = a.get("mission") or []
+    if mission:
+        _sub(story, st, f"Mission waypoints ({len(mission)})")
+        rows = []
+        for m in mission:
+            pos = (
+                f"{_fmt(m.get('lat'), 5)}, {_fmt(m.get('lng'), 5)}"
+                if m.get("lat") is not None
+                else "no position"
+            )
+            alt = (
+                f"{_fmt(m.get('alt_m'), 0, 'm')} {m.get('alt_ref', '')}"
+                if m.get("alt_m") is not None
+                else "—"
+            )
+            closest = (
+                f"within {_fmt(m.get('closest_m'), 0, 'm')} at {_fmt_t(m.get('closest_t'))}"
+                if m.get("closest_m") is not None
+                else "—"
+            )
+            rows.append(
+                [
+                    Paragraph(_esc(f"{m.get('num')}"), st["body"].clone("mn", fontSize=7.6)),
+                    Paragraph(_esc(f"{m.get('label')}"), st["body"].clone("mc", fontSize=7.6)),
+                    Paragraph(_esc(pos), st["body"].clone("mp", fontSize=7.4)),
+                    Paragraph(_esc(alt), st["body"].clone("ma", fontSize=7.4)),
+                    Paragraph(_esc(closest), st["small"].clone("mo", fontSize=7.2)),
+                ]
+            )
+        story.append(
+            _table(
+                rows,
+                [24, 70, 120, 88, FRAME_W - 302],
+                st,
+                header=["#", "Command", "Lat, Lng", "Alt", "Closest approach"],
+            )
+        )
+        story.append(Spacer(1, 6))
     _chart(story, st, imgs.get("nsats"), "Satellites in view (primary receiver).")
     _chart(story, st, imgs.get("hdop"), "Horizontal dilution of precision.")
     _sub(story, st, "Checks")
@@ -739,7 +810,7 @@ def _nav_page(a: dict, st: dict, imgs: dict, status: str | None) -> list:
     return story
 
 
-def _rc_page(a: dict, st: dict, status: str | None) -> list:
+def _rc_page(a: dict, st: dict, imgs: dict, status: str | None) -> list:
     m = (a.get("metrics") or {}).get("rc") or {}
     kv = [
         ("Receiver protocol", str(m.get("protocol", "—"))),
@@ -752,7 +823,7 @@ def _rc_page(a: dict, st: dict, status: str | None) -> list:
         ("RSSI type", str(m.get("rssi_type", "—"))),
     ]
     story: list = [_kv_table(kv, st)]
-    story.append(Spacer(1, 6))
+    _chart(story, st, imgs.get("rc"), "RC input channels (µs).")
     _sub(story, st, "Checks")
     _add_checks(story, st, a, "rc")
     return story
@@ -882,6 +953,61 @@ def _vibration_page(a: dict, st: dict, imgs: dict) -> list:
     _chart(
         story, st, imgs.get("vibe"), "Vibration per IMU with 30 (concern) / 60 (fail) m/s² lines."
     )
+    spec = m.get("spectrum") or {}
+    if spec.get("series"):
+        _sub(story, st, "Raw accelerometer spectrum (Welch, batch samples)")
+        _chart(
+            story,
+            st,
+            imgs.get("spectrum"),
+            f"Welch spectrum from {spec.get('blocks')} batch blocks at "
+            f"{_fmt(spec.get('sample_rate_hz'), 0, 'Hz')} sampling (dominant axis per IMU).",
+        )
+        peaks = spec.get("peaks") or []
+        if peaks:
+            prows = []
+            for pk in peaks[:6]:
+                prows.append(
+                    [
+                        Paragraph(
+                            _esc(f"IMU {pk.get('instance')}"),
+                            st["body"].clone("spi", fontSize=7.6),
+                        ),
+                        Paragraph(_esc(str(pk.get("axis"))), st["body"].clone("spa", fontSize=7.6)),
+                        Paragraph(
+                            _esc(_fmt(pk.get("freq_hz"), 1, "Hz")),
+                            st["body"].clone("spf", fontSize=7.6),
+                        ),
+                        Paragraph(
+                            _esc(_fmt(pk.get("rel_db"), 1, "dB")),
+                            st["body"].clone("spd", fontSize=7.6),
+                        ),
+                    ]
+                )
+            story.append(
+                _table(
+                    prows,
+                    [80, 60, 100, 100],
+                    st,
+                    header=["IMU", "Axis", "Peak frequency", "Relative level"],
+                )
+            )
+            story.append(Spacer(1, 5))
+        story.append(
+            Paragraph(
+                "Spectrum peaks are relative (dB to the strongest peak); batch-sampler units are "
+                "unscaled, so judge frequency and relative prominence rather than absolute thrust.",
+                st["tiny"],
+            )
+        )
+    else:
+        story.append(
+            Paragraph(
+                "No raw IMU batch samples (ISBH/ISBD) in this log — "
+                "frequency spectrum not available.",
+                st["small"],
+            )
+        )
     _sub(story, st, "Checks")
     _add_checks(story, st, a, "vibration")
     return story
@@ -1062,6 +1188,134 @@ def _safety_params(a: dict) -> list[tuple[str, str]]:
     return out
 
 
+def _quality_page(a: dict, st: dict) -> list:
+    q = a.get("data_quality") or {}
+    if not q:
+        return [Paragraph("No data-quality summary was produced for this log.", st["body"])]
+    story: list = []
+    cks = q.get("checks") or {}
+    story.append(
+        _kv_table(
+            [
+                ("Records / span", f"{int(q.get('records') or 0):,} / {_dur(q.get('span_s'))}"),
+                (
+                    "Logged streams present",
+                    f"{q.get('streams_present', 0)} of {q.get('streams_checked', 0)} checked",
+                ),
+                (
+                    "Checks",
+                    f"{cks.get('total', 0)} total · {cks.get('FAIL', 0)} fail · "
+                    f"{cks.get('CAUTION', 0)} caution · {cks.get('PASS', 0)} pass · "
+                    f"{cks.get('UNKNOWN', 0)} unknown",
+                ),
+                (
+                    "Recording gaps",
+                    f"{len(q.get('gaps') or [])} stream(s) with dropouts; "
+                    f"{len(q.get('frozen') or [])} frozen stream(s)",
+                ),
+                (
+                    "Raw IMU spectrum",
+                    "available"
+                    if (q.get("spectrum") or {}).get("available")
+                    else "not logged (ISBH/ISBD missing)",
+                ),
+            ],
+            st,
+        )
+    )
+    _sub(story, st, "Stream coverage")
+    rows = []
+    for item in q.get("streams") or []:
+        n = int(item.get("count") or 0)
+        rows.append(
+            [
+                Paragraph(_esc(item.get("label")), st["body"].clone("ql", fontSize=7.6)),
+                Paragraph(_esc(item.get("key")), st["small"].clone("qk", fontSize=7.2)),
+                Paragraph(
+                    _esc(f"{n:,}" if n else "not logged"),
+                    st["body"].clone("qn", fontSize=7.6),
+                ),
+            ]
+        )
+    if rows:
+        half = (len(rows) + 1) // 2
+        grid = []
+        for i in range(half):
+            r1 = rows[i]
+            if i + half < len(rows):
+                r2 = rows[i + half]
+                grid.append(r1[:2] + [r2[0]] + [r2[2]])
+            else:
+                grid.append(r1[:2] + [Paragraph("", st["body"]), Paragraph("", st["body"])])
+        story.append(
+            _table(
+                grid,
+                [92, 40, 92, FRAME_W - 224],
+                st,
+                header=["Stream", "Key", "Stream", "Samples"],
+            )
+        )
+    missing = q.get("missing") or []
+    if missing:
+        story.append(Spacer(1, 3))
+        story.append(Paragraph("Not logged: " + _esc(", ".join(missing)) + ".", st["small"]))
+    gaps = q.get("gaps") or []
+    if gaps:
+        _sub(story, st, "Recording gaps (dropouts)")
+        grows = []
+        for g in gaps:
+            grows.append(
+                [
+                    Paragraph(_esc(g.get("message")), st["body"].clone("gm", fontSize=7.6)),
+                    Paragraph(
+                        _esc(_fmt(g.get("normal_s"), 2, "s")),
+                        st["body"].clone("gn", fontSize=7.6),
+                    ),
+                    Paragraph(_esc(str(g.get("gaps"))), st["body"].clone("gg", fontSize=7.6)),
+                    Paragraph(
+                        _esc(_fmt(g.get("max_gap_s"), 1, "s")),
+                        st["body"].clone("gx", fontSize=7.6),
+                    ),
+                    Paragraph(_esc(_fmt_t(g.get("at_t"))), st["body"].clone("gt", fontSize=7.6)),
+                ]
+            )
+        story.append(
+            _table(
+                grows,
+                [70, 90, 60, 90, 100],
+                st,
+                header=["Message", "Normal interval", "Gaps", "Max gap", "First max at"],
+            )
+        )
+        story.append(Spacer(1, 4))
+    frozen = q.get("frozen") or []
+    if frozen:
+        _sub(story, st, "Frozen streams")
+        for f in frozen:
+            story.append(Paragraph("• " + _esc(f), st["small"]))
+    unknown = cks.get("unknown_items") or []
+    if unknown:
+        _sub(story, st, f"Not assessable from this log ({len(unknown)})")
+        urows = []
+        for u in unknown:
+            urows.append(
+                [
+                    Paragraph(_esc(u.get("title")), st["body"].clone("ut", fontSize=7.6)),
+                    Paragraph(_esc(u.get("id")), st["small"].clone("ui", fontSize=7.0)),
+                    Paragraph(_esc(u.get("reason")), st["small"].clone("ur", fontSize=7.2)),
+                ]
+            )
+        story.append(
+            _table(
+                urows,
+                [120, 120, FRAME_W - 240],
+                st,
+                header=["Check", "Id", "Why it cannot be judged"],
+            )
+        )
+    return story
+
+
 def _appendix(a: dict, st: dict) -> list:
     story: list = []
     ident = a.get("identity") or {}
@@ -1086,6 +1340,14 @@ def _appendix(a: dict, st: dict) -> list:
             f"{_dur(ident.get('span_s'))} / {int(_num(ident.get('records')) or 0):,}",
         ),
     ]
+    env = (a.get("metrics") or {}).get("environment") or {}
+    if env:
+        id_rows.append(("Pressure", _fmt(env.get("pressure_pa"), 0, "Pa")))
+        id_rows.append(("Board temperature", _fmt(env.get("board_temp_c"), 1, "°C")))
+        id_rows.append(("Pressure altitude", _fmt(env.get("pressure_altitude_m"), 0, "m")))
+        id_rows.append(("Density altitude", _fmt(env.get("density_altitude_m"), 0, "m")))
+        if env.get("note"):
+            id_rows.append(("Environment note", str(env["note"])))
     story.append(_kv_table(id_rows, st))
 
     counts = ident.get("record_counts") or {}
@@ -1209,7 +1471,7 @@ def build_pdf(analysis: dict, path: str) -> None:
     story.extend(_nav_page(a, st, imgs, scores.get("navigation")))
 
     sec("RC link", "RC link", scores.get("rc"))
-    story.extend(_rc_page(a, st, scores.get("rc")))
+    story.extend(_rc_page(a, st, imgs, scores.get("rc")))
 
     sec("Power & safety net", "Power & safety net", scores.get("power"))
     story.extend(_power_page(a, st, imgs))
@@ -1225,6 +1487,9 @@ def build_pdf(analysis: dict, path: str) -> None:
 
     sec("Recording integrity", "Recording integrity", scores.get("integrity"))
     story.extend(_integrity_page(a, st))
+
+    sec("Data quality", "Data quality & coverage")
+    story.extend(_quality_page(a, st))
 
     if a.get("events"):
         sec("Events", "Notable events")

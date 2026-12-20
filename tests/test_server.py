@@ -209,3 +209,78 @@ def test_make_server_defaults_to_persistent_token(tmp_path, monkeypatch):
         assert srv.token == server.session_token()
     finally:
         srv.server_close()
+
+
+def test_notes_compare_exports_and_bundle(tmp_path, monkeypatch):
+    import io
+    import zipfile
+
+    import pytest
+
+    pytest.importorskip("reportlab")
+    pytest.importorskip("matplotlib")
+    monkeypatch.setenv("FLIGHTLOG_HOME", str(tmp_path))
+    srv = _serve()
+    port = srv.server_address[1]
+    a = _analysis()
+    b = _analysis(aid="fedcba9876543210")
+    history.add(a)
+    history.add(b)
+    try:
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        hdr = {"Cookie": "fl_session=tok123"}
+        c.request("GET", f"/api/analysis/{a['id']}/notes", headers=hdr)
+        r = c.getresponse()
+        assert r.status == 200 and json.loads(r.read())["notes"] == ""
+        body = json.dumps({"notes": "Impact at T+42; inspect motor 3."}).encode()
+        c.request(
+            "PUT",
+            f"/api/analysis/{a['id']}/notes",
+            body=body,
+            headers={**hdr, "Content-Type": "application/json"},
+        )
+        r = c.getresponse()
+        assert r.status == 200 and json.loads(r.read())["notes"].startswith("Impact")
+        c.request("GET", f"/api/analysis/{a['id']}", headers=hdr)
+        r = c.getresponse()
+        assert json.loads(r.read())["notes"].startswith("Impact")
+        c.request("GET", f"/api/compare/{a['id']}/{b['id']}", headers=hdr)
+        r = c.getresponse()
+        cmp = json.loads(r.read())
+        assert r.status == 200 and "measurements" in cmp and "summary" in cmp
+        for fmt, ctype in (("kml", "kml"), ("gpx", "gpx"), ("geojson", "json"), ("csv", "csv")):
+            c.request("GET", f"/api/analysis/{a['id']}/export/{fmt}", headers=hdr)
+            r = c.getresponse()
+            data = r.read()
+            assert r.status == 200 and ctype in (r.getheader("Content-Type") or "")
+            assert len(data) > 10
+        c.request("GET", f"/api/analysis/{a['id']}/bundle", headers=hdr)
+        r = c.getresponse()
+        raw = r.read()
+        assert r.status == 200 and r.getheader("Content-Type") == "application/zip"
+        zf = zipfile.ZipFile(io.BytesIO(raw))
+        names = set(zf.namelist())
+        for need in (
+            "manifest.json",
+            "analysis.json",
+            "report.pdf",
+            "notes.txt",
+            "track.kml",
+            "track.gpx",
+            "track.geojson",
+            "series.csv",
+            "SHA256SUMS",
+        ):
+            assert need in names
+        manifest = json.loads(zf.read("manifest.json"))
+        assert (
+            manifest["source"]["sha256"] == a["file"]["sha256"] if "sha256" in a["file"] else True
+        )
+        assert manifest["engine"] == server.__version__
+        c.request("GET", f"/api/analysis/{a['id']}/export/nope", headers=hdr)
+        r = c.getresponse()
+        r.read()
+        assert r.status == 404
+    finally:
+        srv.shutdown()
+        srv.server_close()

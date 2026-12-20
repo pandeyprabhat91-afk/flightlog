@@ -19,6 +19,7 @@ def test_build_pdf_minimal_log(tmp_path):
 
     pdf, PdfReader = _pdf()
     a = analyse_parsed(make_log(span_s=0.0))
+    a["notes"] = "Investigator note: synthetic fixture."
     out = tmp_path / "report.pdf"
     pdf.build_pdf(a, str(out))
     raw = out.read_bytes()
@@ -27,6 +28,8 @@ def test_build_pdf_minimal_log(tmp_path):
     text = "\n".join((p.extract_text() or "") for p in r.pages)
     assert "VERDICT" in text
     assert "Scorecard & fixes" in text
+    assert "Analyst notes" in text
+    assert "Data quality & coverage" in text
     assert "Appendix & method" in text
     assert "page 1 of" in text
 

@@ -82,6 +82,7 @@ def build_series(p: ParsedLog, seg: Segments) -> dict:
         "vibe": {},
         "att": {},
         "gps": {},
+        "rc": {},
     }
 
     b = series.baro_amsl(p)
@@ -148,4 +149,11 @@ def build_series(p: ParsedLog, seg: Segments) -> dict:
             hdv = hd[mask].copy()
             hdv[hdv > 90] = np.nan
             out["gps"]["hdop"] = _line(gsec, hdv)
+
+    if p.has("RCIN"):
+        rsec = p.sec("RCIN")
+        for col in ("C1", "C2", "C3", "C4"):
+            arr = p.col("RCIN", col)
+            if arr is not None and np.isfinite(arr).any():
+                out["rc"][col.lower()] = _line(rsec, arr)
     return out

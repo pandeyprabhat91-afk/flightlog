@@ -7,7 +7,7 @@ from dataclasses import asdict
 import numpy as np
 
 from .. import __version__
-from . import downsample, metrics, narrative, parse, segments, verdict
+from . import downsample, metrics, narrative, parse, quality, segments, track, verdict
 from .checks import run_checks
 
 
@@ -81,6 +81,12 @@ def analyse_parsed(p, progress=None) -> dict:
         fv.append(d)
 
     hl = verdict.headline(findings, score, fv, mres["metrics"])
+    mres["metrics"]["spectrum"] = p.spectra or None
+
+    checks_list = [asdict(f) for f in findings]
+    track_doc = track.track_from_parsed(p)
+    mission_doc = track.mission_from_parsed(p)
+    track.annotate_mission(track_doc, mission_doc)
 
     params_clean = {
         k: float(v) for k, v in p.params.items() if isinstance(v, (int, float)) and math.isfinite(v)
@@ -117,14 +123,17 @@ def analyse_parsed(p, progress=None) -> dict:
         "metrics": mres["metrics"],
         "markers": mres["markers"],
         "series": series,
+        "track": track_doc,
+        "mission": mission_doc,
         "events": events,
-        "checks": [asdict(f) for f in findings],
+        "checks": checks_list,
         "scorecard": score,
         "fixes": fixes,
         "headline": hl,
         "warnings": mres["warnings"],
     }
     analysis["narrative"] = {"what_happened": narrative.what_happened(analysis)}
+    analysis["data_quality"] = quality.build_quality(p, checks_list, mres["warnings"])
     if progress:
         progress("report", 1.0)
     return analysis

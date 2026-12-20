@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import numpy as np
+
 from .. import thresholds as T
 from . import Context, F
 
@@ -390,6 +392,74 @@ def peak(ctx: Context):
     return F("power.peak", G, "Pack peak load", "PASS", f"Peak current {cmax:.0f} A", ev)
 
 
+def board_voltage(ctx: Context):
+    p = ctx.p
+    vcc = p.col("POWR", "Vcc") if p.has("POWR") else None
+    if vcc is None or len(vcc) == 0:
+        return F(
+            "power.board_voltage",
+            G,
+            "Board voltage (Vcc)",
+            "UNKNOWN",
+            "No board voltage logged",
+            ["POWR.Vcc missing"],
+        )
+    v = np.asarray(vcc, dtype=float)
+    v = v[np.isfinite(v) & (v > 0)]
+    if v.size == 0:
+        return F(
+            "power.board_voltage",
+            G,
+            "Board voltage (Vcc)",
+            "UNKNOWN",
+            "Board voltage not valid",
+            ["POWR.Vcc all zero or NaN"],
+        )
+    vmin, vmax, vmean = float(v.min()), float(v.max()), float(v.mean())
+    ev = [
+        f"POWR.Vcc min {vmin:.2f} V, max {vmax:.2f} V, mean {vmean:.2f} V ({v.size} samples)",
+        f"thresholds: min ≥{T.VCC_MIN_FAIL:.1f} V, range ≤{T.VCC_DIFF_WARN:.2f} V",
+    ]
+    vs = p.col("POWR", "VServo") if p.has("POWR") else None
+    if vs is not None:
+        fv = np.asarray(vs, dtype=float)
+        fv = fv[np.isfinite(fv)]
+        if fv.size and float(fv.max()) > 0.5:
+            ev.append(f"servo rail {float(fv.min()):.1f}–{float(fv.max()):.1f} V")
+    if vmin < T.VCC_MIN_FAIL:
+        return F(
+            "power.board_voltage",
+            G,
+            "Board voltage (Vcc)",
+            "FAIL",
+            f"Board voltage dropped to {vmin:.2f} V (below {T.VCC_MIN_FAIL:.1f} V)",
+            ev,
+            vcc_min=round(vmin, 2),
+            vcc_max=round(vmax, 2),
+        )
+    if (vmax - vmin) > T.VCC_DIFF_WARN:
+        return F(
+            "power.board_voltage",
+            G,
+            "Board voltage (Vcc)",
+            "CAUTION",
+            f"Board voltage varied by {vmax - vmin:.2f} V (sag {vmin:.2f} V)",
+            ev,
+            vcc_min=round(vmin, 2),
+            vcc_max=round(vmax, 2),
+        )
+    return F(
+        "power.board_voltage",
+        G,
+        "Board voltage (Vcc)",
+        "PASS",
+        f"Board voltage steady ({vmin:.2f}–{vmax:.2f} V)",
+        ev,
+        vcc_min=round(vmin, 2),
+        vcc_max=round(vmax, 2),
+    )
+
+
 CHECKS = [
     voltage_range,
     failsafe_fired,
@@ -398,4 +468,5 @@ CHECKS = [
     critical_action,
     capacity_usage,
     peak,
+    board_voltage,
 ]
