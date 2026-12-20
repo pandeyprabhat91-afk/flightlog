@@ -16,10 +16,6 @@ jobs:
         include:
           - os: windows-latest
             script: pwsh scripts/build.ps1
-          - os: macos-14
-            script: bash scripts/build.sh
-          - os: macos-13
-            script: bash scripts/build.sh
           - os: ubuntu-latest
             script: bash scripts/build.sh
     runs-on: ${{ matrix.os }}

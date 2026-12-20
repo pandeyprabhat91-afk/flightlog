@@ -26,10 +26,9 @@ Prebuilt single-file binaries (no Python install needed) are attached to
 
 | Platform | File | Notes |
 |---|---|---|
-| macOS (Apple Silicon) | `flightlog-macos-arm64` | ~47 MB |
-| macOS (Intel) | `flightlog-macos-x64` | built by CI |
-| Windows (x64) | `flightlog-windows-x64.exe` | built by CI |
-| Linux (x64) | `flightlog-linux-x64` | built by CI |
+| macOS (Apple Silicon) | `flightlog-macos-arm64` | ~47 MB, verified locally |
+| Windows (x64) | `flightlog-windows-x64.exe` | built in CI |
+| Linux (x64) | `flightlog-linux-x64` | built in CI |
 
 ```bash
 # macOS / Linux — run from anywhere
@@ -145,9 +144,10 @@ venv, install `.[pdf]` + PyInstaller, build `packaging/flightlog.spec`, and writ
 
 Startup takes a few seconds while the one-file archive unpacks; the first PDF export in a
 one-file build also takes ~10 s while matplotlib builds its temporary font cache. CI:
-`.github/workflows/test.yml` (lint + format + fast tests on Linux/macOS/Windows) and
-`.github/workflows/build.yml` (builds all four artifacts and publishes the GitHub Release
-with `SHA256SUMS` on `v*` tags, or on manual dispatch).
+`.github/workflows/test.yml` (lint + format + fast tests on Linux and Windows) and
+`.github/workflows/build.yml` (builds the Windows/Linux artifacts and publishes the GitHub
+Release with `SHA256SUMS` on `v*` tags, or on manual dispatch; the macOS arm64 binary is
+attached from the local build).
 
 ## Repository layout
 
