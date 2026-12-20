@@ -460,6 +460,101 @@ def board_voltage(ctx: Context):
     )
 
 
+def internal_resistance(ctx: Context):
+    p = ctx.p
+    bat = ctx.m.get("battery", {})
+    if not bat.get("has_current") or not p.has("BAT"):
+        return F(
+            "power.internal_resistance",
+            G,
+            "Pack internal resistance",
+            "UNKNOWN",
+            "Current not logged — internal resistance cannot be fitted",
+            ["BAT.Curr missing"],
+        )
+    sec = p.sec("BAT")
+    v = p.col("BAT", "Volt")
+    c = p.col("BAT", "Curr")
+    inst = p.col("BAT", "Inst")
+    if any(a is None for a in (sec, v, c)):
+        return F(
+            "power.internal_resistance",
+            G,
+            "Pack internal resistance",
+            "UNKNOWN",
+            "Battery voltage/current unavailable",
+            ["BAT.Volt/Curr missing"],
+        )
+    m = np.isfinite(sec) & np.isfinite(v) & np.isfinite(c)
+    if inst is not None:
+        vals, cnts = np.unique(np.nan_to_num(inst, nan=0.0), return_counts=True)
+        m &= np.nan_to_num(inst, nan=0.0) == vals[int(np.argmax(cnts))]
+    s, vv, cc = np.asarray(sec[m], float), np.asarray(v[m], float), np.asarray(c[m], float)
+    if s.size < 20:
+        return F(
+            "power.internal_resistance",
+            G,
+            "Pack internal resistance",
+            "UNKNOWN",
+            "Not enough battery samples",
+            [f"{s.size} samples"],
+        )
+    dt = np.diff(s)
+    dv = np.diff(vv)
+    di = np.diff(cc)
+    sel = (
+        (dt > 0.02)
+        & (dt < 2.0)
+        & (np.abs(di) > 5.0)
+        & (cc[:-1] > 3.0)
+        & np.isfinite(dv / np.where(di == 0, np.nan, di))
+    )
+    ratios = -(dv[sel] / di[sel])
+    ratios = ratios[np.isfinite(ratios) & (ratios > 0) & (ratios < 5.0)]
+    if ratios.size < 5:
+        return F(
+            "power.internal_resistance",
+            G,
+            "Pack internal resistance",
+            "UNKNOWN",
+            "Not enough load steps to fit pack resistance",
+            [f"usable steps: {ratios.size}"],
+        )
+    r_ohm = float(np.median(ratios))
+    r_mohm = r_ohm * 1000.0
+    ev = [
+        f"fitted pack resistance {r_mohm:.1f} mΩ from {ratios.size} current steps (median dV/dI)",
+        "thresholds: >300 mΩ caution, >1000 mΩ fail",
+        "current sensor calibration errors propagate directly into this estimate",
+    ]
+    if r_mohm > 1000.0:
+        return F(
+            "power.internal_resistance",
+            G,
+            "Pack internal resistance",
+            "FAIL",
+            f"Pack internal resistance very high ({r_mohm:.0f} mΩ)",
+            ev,
+        )
+    if r_mohm > 300.0:
+        return F(
+            "power.internal_resistance",
+            G,
+            "Pack internal resistance",
+            "CAUTION",
+            f"Pack internal resistance high ({r_mohm:.0f} mΩ)",
+            ev,
+        )
+    return F(
+        "power.internal_resistance",
+        G,
+        "Pack internal resistance",
+        "PASS",
+        f"Pack internal resistance {r_mohm:.0f} mΩ",
+        ev,
+    )
+
+
 CHECKS = [
     voltage_range,
     failsafe_fired,
@@ -469,4 +564,5 @@ CHECKS = [
     capacity_usage,
     peak,
     board_voltage,
+    internal_resistance,
 ]

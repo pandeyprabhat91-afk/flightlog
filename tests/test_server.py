@@ -254,6 +254,12 @@ def test_notes_compare_exports_and_bundle(tmp_path, monkeypatch):
             data = r.read()
             assert r.status == 200 and ctype in (r.getheader("Content-Type") or "")
             assert len(data) > 10
+        c.request("GET", f"/api/analysis/{a['id']}/html", headers=hdr)
+        r = c.getresponse()
+        html = r.read().decode()
+        assert r.status == 200 and "text/html" in (r.getheader("Content-Type") or "")
+        assert "overall verdict" in html and "Checks" in html
+        assert "http://" not in html and "https://" not in html
         c.request("GET", f"/api/analysis/{a['id']}/bundle", headers=hdr)
         r = c.getresponse()
         raw = r.read()

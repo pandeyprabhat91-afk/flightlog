@@ -61,18 +61,66 @@
     });
   }
 
+  function localX(chart, clientX) {
+    const box = chart.svg.getBoundingClientRect();
+    if (!box.width) return 0;
+    const vb = chart.vb;
+    return vb.x + ((clientX - box.left) / box.width) * vb.w;
+  }
+
   function bindHover(chart) {
     const { svg, m } = chart;
+    let dragging = null;
     svg.addEventListener("pointermove", (e) => {
-      const box = svg.getBoundingClientRect();
-      if (!box.width) return;
-      const vx = ((e.clientX - box.left) / box.width) * 760;
-      const frac = (vx - m.l) / (760 - m.l - m.r);
+      if (dragging) {
+        const box = svg.getBoundingClientRect();
+        if (!box.width) return;
+        const dx = ((e.clientX - dragging.cx) / box.width) * chart.vb.w;
+        const dy = ((e.clientY - dragging.cy) / box.height) * chart.vb.h;
+        chart.vb.x = dragging.vx - dx;
+        chart.vb.y = dragging.vy - dy;
+        applyViewBox(chart);
+        return;
+      }
+      const ux = localX(chart, e.clientX);
+      const frac = (ux - m.l) / (760 - m.l - m.r);
       if (frac < 0 || frac > 1) { clearCursors(); return; }
       const t = chart.xmin + frac * (chart.xmax - chart.xmin);
       setGlobalTime(t, chart);
     });
     svg.addEventListener("pointerleave", clearCursors);
+    svg.addEventListener("dblclick", () => {
+      chart.vb = { x: 0, y: 0, w: 760, h: chart.h };
+      applyViewBox(chart);
+    });
+    svg.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      dragging = { cx: e.clientX, cy: e.clientY, vx: chart.vb.x, vy: chart.vb.y };
+      svg.setPointerCapture && svg.setPointerCapture(e.pointerId);
+      svg.style.cursor = "grabbing";
+    });
+    const endDrag = () => { dragging = null; svg.style.cursor = ""; };
+    svg.addEventListener("pointerup", endDrag);
+    svg.addEventListener("pointercancel", endDrag);
+    svg.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const box = svg.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      const ux = chart.vb.x + ((e.clientX - box.left) / box.width) * chart.vb.w;
+      const uy = chart.vb.y + ((e.clientY - box.top) / box.height) * chart.vb.h;
+      const k = e.deltaY > 0 ? 1.18 : 1 / 1.18;
+      const nw = Math.max(120, Math.min(760, chart.vb.w * k));
+      const nh = Math.max(60, Math.min(chart.h, chart.vb.h * k));
+      chart.vb.x = ux - ((ux - chart.vb.x) / chart.vb.w) * nw;
+      chart.vb.y = uy - ((uy - chart.vb.y) / chart.vb.h) * nh;
+      chart.vb.w = nw; chart.vb.h = nh;
+      applyViewBox(chart);
+    }, { passive: false });
+  }
+
+  function applyViewBox(chart) {
+    const vb = chart.vb;
+    chart.svg.setAttribute("viewBox", `${vb.x.toFixed(1)} ${vb.y.toFixed(1)} ${vb.w.toFixed(1)} ${vb.h.toFixed(1)}`);
   }
 
   function seg(name, attrs) {
@@ -149,6 +197,22 @@
     svg.style.height = "auto";
     svg.style.display = "block";
 
+    const MODE_COLS = ["#F07A12", "#0E8A94", "#6C4BD1", "#0C831F", "#C97A0A", "#1C6FD6"];
+    (spec.modeBands || []).forEach((b, i) => {
+      const x1 = Math.max(m.l, Math.min(W - m.r, X(Math.max(xmin, b.t0))));
+      const x2 = Math.max(m.l, Math.min(W - m.r, X(Math.min(xmax, b.t1))));
+      if (x2 - x1 < 2) return;
+      svg.appendChild(seg("rect", {
+        x: x1, y: m.t, width: x2 - x1, height: H - m.t - m.b,
+        fill: MODE_COLS[i % MODE_COLS.length], opacity: 0.08,
+      }));
+      if (x2 - x1 > 34) {
+        const tx = seg("text", { x: x1 + 3, y: H - m.b - 3, fill: TICK, "font-size": 8 });
+        tx.textContent = b.name || "";
+        svg.appendChild(tx);
+      }
+    });
+
     const nt = 4;
     const dec = decimals(ymax - ymin);
     for (let i = 0; i <= nt; i++) {
@@ -222,7 +286,7 @@
       el.appendChild(tip);
     }
     tip.style.display = "none";
-    const chart = { el, svg, xmin, xmax, X, m, lines, cursor, tip };
+    const chart = { el, svg, xmin, xmax, X, m, lines, cursor, tip, h: H, vb: { x: 0, y: 0, w: W, h: H } };
     CHARTS.push(chart);
     bindHover(chart);
 

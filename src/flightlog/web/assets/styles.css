@@ -552,3 +552,16 @@ details.block > summary { font-size: 12.5px; font-weight: 650; color: var(--mute
   .topbar-actions { gap: 5px; }
   .topbar-actions .btn { padding: 7px 9px; font-size: 12px; }
 }
+
+/* chart tools, expand modal, zoom hint */
+.chart-card { position: relative; }
+.chart-tools { position: absolute; top: 8px; right: 10px; display: flex; gap: 4px; opacity: .72; }
+.chart-card:hover .chart-tools, .chart-tools:focus-within { opacity: 1; }
+.ct-btn { border: 1px solid #D5DDE3; background: #fff; color: #55606C; border-radius: 6px; font-size: 9.5px; line-height: 1; padding: 3px 5px; cursor: pointer; font-family: inherit; }
+.ct-btn:hover { border-color: #F07A12; color: #B85C0C; }
+.chart-box svg.chart { cursor: grab; touch-action: none; }
+.chart-modal { position: fixed; inset: 0; z-index: 70; background: rgba(16,24,40,.55); display: grid; place-items: center; padding: 22px; }
+.chart-modal-card { width: min(1100px, 100%); max-height: 92vh; overflow: auto; background: #fff; border-radius: 16px; padding: 14px 16px 16px; box-shadow: 0 24px 60px rgba(16,24,40,.35); }
+.chart-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 13.5px; }
+.chart-modal-head span { display: flex; gap: 6px; }
+.chart-modal-body svg { width: 100%; height: auto; display: block; }

@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from . import __version__, history, jobs
 from .core import track as _track
 from .core.compare import compare_analyses
+from .html_report import build_html
 
 ASSETS = Path(__file__).resolve().parent / "web" / "assets"
 _MIME = {
@@ -198,6 +199,18 @@ class Handler(BaseHTTPRequestHandler):
             200, data, ctype, {"Content-Disposition": f'attachment; filename="{name}"'}
         )
 
+    def _send_html(self, analysis: dict) -> None:
+        aid = str(analysis.get("id") or "")
+        notes = history.get_notes(aid)
+        data = build_html(analysis, notes).encode("utf-8")
+        fname = f"{self._safe_stem(analysis)}_flightlog_report.html"
+        return self._send(
+            200,
+            data,
+            "text/html; charset=utf-8",
+            {"Content-Disposition": f'attachment; filename="{fname}"'},
+        )
+
     def _send_bundle(self, analysis: dict) -> None:
         notes = history.get_notes(str(analysis.get("id") or ""))
         try:
@@ -207,6 +220,7 @@ class Handler(BaseHTTPRequestHandler):
         files: dict[str, bytes] = {
             "analysis.json": json.dumps({**analysis, "notes": notes}, indent=1).encode(),
             "report.pdf": pdf,
+            "report.html": build_html(analysis, notes).encode("utf-8"),
             "track.kml": _track.export_kml(analysis).encode(),
             "track.gpx": _track.export_gpx(analysis).encode(),
             "track.geojson": _track.export_geojson(analysis).encode(),
@@ -280,6 +294,7 @@ class Handler(BaseHTTPRequestHandler):
             for marker, kind in (
                 ("/notes", "notes"),
                 ("/bundle", "bundle"),
+                ("/html", "html"),
                 ("/export/", "export"),
             ):
                 idx = rest.find(marker)
@@ -292,6 +307,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json({"notes": history.get_notes(aid)})
                     if kind == "bundle":
                         return self._send_bundle(analysis)
+                    if kind == "html":
+                        return self._send_html(analysis)
                     return self._send_export(analysis, rest[idx + len(marker) :].strip("/"))
             aid = unquote(rest)
             analysis = history.get(aid)

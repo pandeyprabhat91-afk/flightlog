@@ -696,6 +696,7 @@
       ${notesCard(a)}
       <div class="tools-row">
         <button class="btn" id="btn-compare2">Compare with another log</button>
+        <a class="btn" href="/api/analysis/${encodeURIComponent(a.id)}/html" download>Self-contained HTML</a>
         <a class="btn" href="/api/analysis/${encodeURIComponent(a.id)}/bundle" download>Evidence bundle (ZIP)</a>
         <a class="btn btn-line" href="/api/analysis/${encodeURIComponent(a.id)}/export/csv" download>Series CSV</a>
       </div>
@@ -1339,9 +1340,25 @@
     const inWins = (t) => !wins || wins.some((w) => t >= w[0] - 1 && t <= w[1] + 1);
     const markers = (a.markers || []).filter((m) => inWins(m.t));
     const mk = (kinds) => markers.filter((m) => kinds.indexOf(m.kind) >= 0);
+    const modeBands = (() => {
+      const evs = (a.events || []).filter((e) => e.kind === "mode").sort((x, y) => x.t - y.t);
+      if (!evs.length) return [];
+      const lo = domain[0], hi = domain[1];
+      const out = [];
+      let cur = null, curT = lo;
+      const push = (t0, t1, name) => { if (t1 > t0) out.push({ t0, t1, name }); };
+      for (const e of evs) {
+        if (e.t <= lo) { cur = e.name || e.text || "MODE"; continue; }
+        if (e.t >= hi) break;
+        if (cur != null) push(curT, e.t, cur);
+        cur = e.name || e.text || "MODE"; curT = e.t;
+      }
+      if (cur != null) push(curT, hi, cur);
+      return out;
+    })();
     const chart = (id, spec) => {
       const el = document.getElementById(id);
-      if (el && window.FLChart) window.FLChart.line(el, Object.assign({ tDomain: domain }, spec));
+      if (el && window.FLChart) window.FLChart.line(el, Object.assign({ tDomain: domain, modeBands }, spec));
     };
 
     const alt = s.alt || {};
@@ -1420,6 +1437,83 @@
       }).filter((l) => l.v.length);
       if (specLines.length) window.FLChart.line(specEl, { lines: specLines, height: 220, label: "Raw accelerometer spectrum" });
     }
+    enhanceCharts();
+  }
+
+  function chartPng(svg, name) {
+    const vb = svg.viewBox && svg.viewBox.baseVal ? svg.viewBox.baseVal : { x: 0, y: 0, width: 760, height: 240 };
+    const clone = svg.cloneNode(true);
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", vb.width * 2);
+    clone.setAttribute("height", vb.height * 2);
+    clone.style.width = vb.width * 2 + "px";
+    clone.style.height = vb.height * 2 + "px";
+    const xml = new XMLSerializer().serializeToString(clone);
+    const img = new Image();
+    img.onload = () => {
+      const cv = document.createElement("canvas");
+      cv.width = vb.width * 2; cv.height = vb.height * 2;
+      const ctx = cv.getContext("2d");
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(img, 0, 0, cv.width, cv.height);
+      cv.toBlob((blob) => {
+        if (!blob) return;
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = name + ".png";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+      }, "image/png");
+    };
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
+  }
+
+  function chartSvgDownload(svg, name) {
+    const clone = svg.cloneNode(true);
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    const xml = new XMLSerializer().serializeToString(clone);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml" }));
+    a.download = name + ".svg";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  }
+
+  function openChartModal(svg, title) {
+    const old = $("#chart-modal"); if (old) old.remove();
+    const wrap = document.createElement("div");
+    wrap.className = "chart-modal"; wrap.id = "chart-modal";
+    wrap.innerHTML = `<div class="chart-modal-card"><div class="chart-modal-head"><b>${esc(title)}</b>
+      <span><button class="btn btn-line btn-sm" id="cm-svg">SVG</button>
+      <button class="btn btn-line btn-sm" id="cm-png">PNG</button>
+      <button class="btn btn-sm" id="cm-close">Close ✕</button></span></div>
+      <div class="chart-modal-body"></div></div>`;
+    const clone = svg.cloneNode(true);
+    clone.style.width = "100%"; clone.style.height = "auto";
+    clone.setAttribute("viewBox", svg.getAttribute("viewBox"));
+    wrap.querySelector(".chart-modal-body").appendChild(clone);
+    document.body.appendChild(wrap);
+    const close = () => wrap.remove();
+    $("#cm-close").onclick = close;
+    wrap.onclick = (e) => { if (e.target === wrap) close(); };
+    $("#cm-svg").onclick = () => chartSvgDownload(svg, "flightlog-chart");
+    $("#cm-png").onclick = () => chartPng(svg, "flightlog-chart");
+    const key = (e) => { if (e.key === "Escape") { close(); document.removeEventListener("keydown", key); } };
+    document.addEventListener("keydown", key);
+  }
+
+  function enhanceCharts() {
+    $$(".chart-card").forEach((card) => {
+      const svg = card.querySelector(".chart-box svg.chart");
+      if (!svg || card.querySelector(".chart-tools")) return;
+      const title = ((card.querySelector("h4") || {}).textContent || "FlightLog chart").replace(/\s+/g, " ").trim();
+      const tools = document.createElement("div");
+      tools.className = "chart-tools";
+      tools.innerHTML = `<button class="ct-btn" data-act="expand" title="Expand chart">⤢</button><button class="ct-btn" data-act="svg" title="Download SVG">SVG</button><button class="ct-btn" data-act="png" title="Download PNG">PNG</button>`;
+      card.appendChild(tools);
+      tools.querySelector('[data-act="expand"]').onclick = () => openChartModal(svg, title);
+      tools.querySelector('[data-act="svg"]').onclick = () => chartSvgDownload(svg, "flightlog-chart");
+      tools.querySelector('[data-act="png"]').onclick = () => chartPng(svg, "flightlog-chart");
+    });
   }
 
   /* ---------------- compare ---------------- */

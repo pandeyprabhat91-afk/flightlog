@@ -315,4 +315,49 @@ def climb_feasible(ctx: Context):
     )
 
 
-CHECKS = [splice, timers, gps_alt_source, voltage_sag, climb_feasible]
+def parameter_audit(ctx: Context):
+    p = ctx.p
+    arming = ctx.param("ARMING_CHECK")
+    if arming is None:
+        return F(
+            "integrity.parameter_audit",
+            G,
+            "Parameter safety audit",
+            "UNKNOWN",
+            "ARMING_CHECK not logged",
+            ["ARMING_CHECK missing"],
+        )
+    ev = [f"ARMING_CHECK={arming:g}"]
+    for k in (
+        "FS_THR_ENABLE",
+        "FS_GCS_ENABLE",
+        "FENCE_ENABLE",
+        "FENCE_ACTION",
+        "BATT_LOW_VOLT",
+        "BATT_CRT_VOLT",
+        "BATT_FS_LOW_ACT",
+        "BATT_FS_CRT_ACT",
+        "FS_OPTIONS",
+    ):
+        if k in p.params:
+            ev.append(f"{k}={p.params[k]:g}")
+    if arming == 0:
+        return F(
+            "integrity.parameter_audit",
+            G,
+            "Parameter safety audit",
+            "FAIL",
+            "All pre-arm checks disabled (ARMING_CHECK=0)",
+            ev,
+        )
+    return F(
+        "integrity.parameter_audit",
+        G,
+        "Parameter safety audit",
+        "PASS",
+        "Arming checks enabled in the recorded configuration",
+        ev,
+    )
+
+
+CHECKS = [splice, timers, gps_alt_source, voltage_sag, climb_feasible, parameter_audit]

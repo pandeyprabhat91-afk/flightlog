@@ -576,6 +576,93 @@ def compass_throttle(ctx: Context):
     )
 
 
+def altitude_sources(ctx: Context):
+    p = ctx.p
+    try:
+        b = series.baro_amsl(p)
+        g = series.gps_amsl(p)
+    except Exception:  # noqa: BLE001
+        b = g = None
+    if b is None or g is None:
+        return F(
+            "gps.altitude_sources",
+            G,
+            "Baro vs GPS altitude",
+            "UNKNOWN",
+            "Need both barometer and GPS altitude",
+            ["BARO/GPS altitude missing"],
+        )
+    bs, ba = b
+    gs, ga = g
+    if len(bs) < 20 or len(gs) < 20:
+        return F(
+            "gps.altitude_sources",
+            G,
+            "Baro vs GPS altitude",
+            "UNKNOWN",
+            "Not enough altitude samples",
+            ["BARO/GPS altitude too sparse"],
+        )
+    lo, hi = max(float(gs[0]), float(bs[0])), min(float(gs[-1]), float(bs[-1]))
+    m = np.isfinite(bs) & (bs >= lo) & (bs <= hi)
+    if m.sum() < 20:
+        return F(
+            "gps.altitude_sources",
+            G,
+            "Baro vs GPS altitude",
+            "UNKNOWN",
+            "Barometer and GPS do not overlap",
+            ["no overlapping time window"],
+        )
+    gv = series.interp(bs[m], gs, ga)
+    diff = gv - ba[m]
+    diff = diff[np.isfinite(diff)]
+    if diff.size < 20:
+        return F(
+            "gps.altitude_sources",
+            G,
+            "Baro vs GPS altitude",
+            "UNKNOWN",
+            "No finite altitude difference",
+            ["altitude values invalid"],
+        )
+    med = float(np.nanmedian(diff))
+    dev = np.abs(diff - med)
+    p95 = float(np.nanpercentile(dev, 95))
+    mx = float(np.nanmax(dev))
+    ev = [
+        f"GPS AMSL minus baro AMSL: median {med:+.1f} m, p95 deviation {p95:.1f} m, max {mx:.1f} m",
+        f"{diff.size} overlapping samples",
+        "thresholds: p95 >100 m caution, >400 m fail",
+    ]
+    if p95 > 400.0:
+        return F(
+            "gps.altitude_sources",
+            G,
+            "Baro vs GPS altitude",
+            "FAIL",
+            f"Barometer and GPS altitude diverge by {p95:.0f} m (p95)",
+            ev,
+        )
+    if p95 > 100.0:
+        return F(
+            "gps.altitude_sources",
+            G,
+            "Baro vs GPS altitude",
+            "CAUTION",
+            f"Baro and GPS altitude diverge by {p95:.0f} m (p95)",
+            ev,
+        )
+    return F(
+        "gps.altitude_sources",
+        G,
+        "Baro vs GPS altitude",
+        "PASS",
+        f"Baro and GPS altitude agree within {p95:.0f} m (p95 after removing {med:+.0f} m offset)",
+        ev,
+    )
+
+
 CHECKS = [
     fix_quality,
     loss,
@@ -587,4 +674,5 @@ CHECKS = [
     second_receiver,
     compass,
     compass_throttle,
+    altitude_sources,
 ]

@@ -279,4 +279,121 @@ def imu_consistency(ctx: Context):
     )
 
 
-CHECKS = [level, clipping, lane_switches, ekf_failsafe, post_impact, imu_consistency]
+def gyro_consistency(ctx: Context):
+    p = ctx.p
+    if not p.has("IMU"):
+        return F(
+            "vibration.gyro_consistency",
+            G,
+            "Gyro consistency",
+            "UNKNOWN",
+            "No IMU records in this log",
+            ["IMU records missing"],
+        )
+    inst, sec = p.col("IMU", "I"), p.sec("IMU")
+    gx, gy, gz = p.col("IMU", "GyrX"), p.col("IMU", "GyrY"), p.col("IMU", "GyrZ")
+    if any(a is None for a in (inst, sec, gx, gy, gz)):
+        return F(
+            "vibration.gyro_consistency",
+            G,
+            "Gyro consistency",
+            "UNKNOWN",
+            "Gyro fields not available",
+            ["IMU.GyrX/Y/Z missing"],
+        )
+    inst = np.nan_to_num(inst, nan=0.0).astype(int)
+    groups = {}
+    for i in sorted({int(v) for v in inst}):
+        m = inst == i
+        if m.sum() < 20:
+            continue
+        s = np.asarray(sec[m], float)
+        o = np.argsort(s)
+        groups[i] = (
+            s[o],
+            np.asarray(gx[m], float)[o],
+            np.asarray(gy[m], float)[o],
+            np.asarray(gz[m], float)[o],
+        )
+    if len(groups) < 2:
+        return F(
+            "vibration.gyro_consistency",
+            G,
+            "Gyro consistency",
+            "UNKNOWN",
+            "Only one IMU instance logged",
+            [f"IMU instances: {sorted(groups)}"],
+        )
+    base_i = max(groups, key=lambda k: len(groups[k][0]))
+    bs, bx, by, bz = groups[base_i]
+    ev, worst = [], 0.0
+    for i, (os_, ox, oy, oz) in groups.items():
+        if i == base_i:
+            continue
+        m = (bs >= os_[0]) & (bs <= os_[-1]) & np.isfinite(bx) & np.isfinite(by) & np.isfinite(bz)
+        if m.sum() < 20:
+            continue
+        t = bs[m]
+        dx = bx[m] - series.interp(t, os_, ox)
+        dy = by[m] - series.interp(t, os_, oy)
+        dz = bz[m] - series.interp(t, os_, oz)
+        diff = np.sqrt(dx * dx + dy * dy + dz * dz)
+        diff = diff[np.isfinite(diff)]
+        if diff.size < 20:
+            continue
+        dt = float(np.median(np.diff(t)))
+        k = max(1, int(round(5.0 / dt))) if dt > 0 else 1
+        mx = (
+            float(np.convolve(diff, np.ones(k) / k, mode="valid").max())
+            if k > 1 and diff.size > k
+            else float(np.nanpercentile(diff, 95))
+        )
+        worst = max(worst, mx)
+        ev.append(f"IMU {base_i} vs IMU {i}: filtered gyro difference max {mx:.2f} °/s")
+    if not ev:
+        return F(
+            "vibration.gyro_consistency",
+            G,
+            "Gyro consistency",
+            "UNKNOWN",
+            "No overlapping gyro samples",
+            ["IMU instances do not overlap"],
+        )
+    ev.append("thresholds: >5 °/s caution, >20 °/s fail")
+    if worst > 20.0:
+        return F(
+            "vibration.gyro_consistency",
+            G,
+            "Gyro consistency",
+            "FAIL",
+            f"Gyros disagree by {worst:.2f} °/s — check IMU health/calibration",
+            ev,
+        )
+    if worst > 5.0:
+        return F(
+            "vibration.gyro_consistency",
+            G,
+            "Gyro consistency",
+            "CAUTION",
+            f"Gyros disagree by {worst:.2f} °/s",
+            ev,
+        )
+    return F(
+        "vibration.gyro_consistency",
+        G,
+        "Gyro consistency",
+        "PASS",
+        f"Gyros agree within {worst:.2f} °/s",
+        ev,
+    )
+
+
+CHECKS = [
+    level,
+    clipping,
+    lane_switches,
+    ekf_failsafe,
+    post_impact,
+    imu_consistency,
+    gyro_consistency,
+]

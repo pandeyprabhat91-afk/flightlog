@@ -79,8 +79,11 @@ stored `0600` in app data (`~/Library/Application Support/FlightLog` on macOS,
   **Only problems** filter (persisted), **Export PDF**, **JSON** download, **Analyse
   another**.
 - Every `from check:` link on a fix jumps to and flashes the originating check.
-- **Interactive charts**: hover readout with a shared cursor across charts plus three chart
+- **Interactive charts**: hover readout with shared cursor, wheel zoom, drag pan, double-click
+  reset, mode-coloured background bands, Expand overlay, PNG/SVG download, and three chart
   ranges — flight windows, whole log, and a 30 s incident window around the fall/impact.
+- **Self-contained HTML report** (`/api/analysis/<id>/html`): offline single file with verdict,
+  fixes, filterable checks/evidence, data quality, flights, track summary, mission and notes.
 - **Data quality & coverage** section: stream coverage, recording gaps/dropouts, frozen
   streams, unavailable checks and their reasons, raw batch-spectrum availability.
 - **Flight track map** (offline local plane): colour by height, home/impact markers,
@@ -108,14 +111,14 @@ One module per scorecard group in `src/flightlog/core/checks/`:
 
 | Group | Examples |
 |---|---|
-| `navigation` | fix quality, fix loss, glitch/errors, EKF innovations, position consistency, second receiver, primary changes, jamming signature, **compass health & throttle interference** |
+| `navigation` | fix quality, fix loss, glitch/errors, EKF innovations, position consistency, second receiver, primary changes, jamming signature, **compass health & throttle interference**, **baro-vs-GPS altitude drift** |
 | `rc` | receiver present, valid input, radio errors, failsafe config, RSSI/link quality |
-| `power` | voltage range/thresholds, current sensor alive, failsafe fired, sag compensation, capacity, per-flight voltage sag, **board voltage (POWR.Vcc)** |
+| `power` | voltage range/thresholds, current sensor alive, failsafe fired, sag compensation, capacity, per-flight voltage sag, **board voltage (POWR.Vcc)**, **fitted pack internal resistance** |
 | `propulsion` | motor saturation, imbalance, thrust loss, motor tests, **ESC telemetry health (errors/temperature)** |
-| `vibration` | VIBE levels, clipping, IMU swap/scale, EKF lane switches, **IMU-to-IMU consistency**, **raw accelerometer Welch spectrum** |
+| `vibration` | VIBE levels, clipping, IMU swap/scale, EKF lane switches, **IMU accel & gyro consistency**, **raw accelerometer Welch spectrum** |
 | `attitude` | attitude tracking, heading hold, turn kicks, ending pose / tip-over / fall |
 | `flight` | per-flight outcome, speed discipline, recording completeness |
-| `integrity` | UTC source, boot banners, timer resets, lidar baseline, copy-paste detection, voltage sag |
+| `integrity` | UTC source, boot banners, timer resets, lidar baseline, copy-paste detection, voltage sag, **parameter safety audit (ARMING_CHECK / failsafe configuration)** |
 
 All tuned constants live in `src/flightlog/core/thresholds.py`. Every finding carries its
 evidence; anything that cannot be judged from the log is `UNKNOWN` with the reason, and the
