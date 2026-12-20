@@ -90,8 +90,8 @@
     vibration: "vibration", attitude: "attitude", flight: "flights", integrity: "integrity",
   };
   const C = {
-    brand: "#1B5E66", teal: "#2F7F7A", green: "#2B6B4B", red: "#A83A30",
-    violet: "#585278", blue: "#2F5E86", gray: "#8C989F", amber: "#94600F",
+    brand: "#2457C5", teal: "#2B7A78", green: "#237A4B", red: "#B23A32",
+    violet: "#6B5AA6", blue: "#5B86DD", gray: "#8C99A3", amber: "#94600F",
   };
   const FINDING_ORDER = [
     "power.sag_compensation", "power.current_sensor", "power.failsafe_fired", "power.critical_action",
@@ -183,13 +183,14 @@
       return;
     }
     const fw = String((a.identity || {}).firmware || "").split(" (")[0];
-    fileEl.textContent = `${a.file.name} · ${fw} · ${(a.identity || {}).frame || ""}`;
+    fileEl.textContent = `${a.file.name} · ${fmtT((a.identity || {}).span_s)} · ${fw}`;
     fileEl.title = a.file.name;
     const rangeLabel = state.chartRange === "all" ? "whole log" : state.chartRange === "incident" ? "incident" : "flights";
     act.innerHTML = `
       <button class="btn toggle ${state.chartRange !== "flights" ? "active" : ""}" id="btn-range" aria-pressed="${state.chartRange !== "flights"}" title="Charts range: flight windows → whole log → incident window">Charts: ${rangeLabel}</button>
       <button class="btn toggle ${state.onlyProblems ? "active" : ""}" id="btn-only" aria-pressed="${state.onlyProblems}" title="Hide PASS and UNKNOWN checks">Only problems</button>
-      <button class="btn btn-soft" id="btn-pdf">Export PDF</button>
+      <button class="btn" id="btn-compare">Compare</button>
+      <button class="btn btn-soft" id="btn-pdf">Export</button>
       <button class="btn" id="btn-json">${IC.download} JSON</button>
       <button class="btn btn-brand" id="btn-new">Analyse another</button>`;
     $("#btn-range").onclick = () => {
@@ -205,6 +206,8 @@
       document.body.classList.toggle("only-problems", state.onlyProblems);
       renderTopbar();
     };
+    const cb = $("#btn-compare");
+    if (cb) cb.onclick = openComparePicker;
     $("#btn-pdf").onclick = downloadPdf;
     $("#btn-json").onclick = downloadJson;
     $("#btn-new").onclick = goHome;
@@ -258,7 +261,6 @@
           <span class="ric">${IC[s.icon] || ""}</span><span class="rlbl">${esc(s.label)}</span>${dot}${badge}</button>`;
       }
     }
-    html += `<div class="rail-foot">FlightLog engine ${esc(a.engine || "")}</div>`;
     rail.innerHTML = html;
     $$(".rail-btn", rail).forEach((b) => { b.onclick = () => gotoSection(b.getAttribute("data-sec")); });
   }
@@ -536,6 +538,8 @@
     const a = state.analysis;
     if (!a) return;
     document.body.dataset.view = "analysis";
+    const se = $("#side-engine"); if (se) se.textContent = a.engine || "";
+    const sf = $("#side-file"); if (sf) sf.textContent = (a.file || {}).name || "";
     document.body.classList.toggle("only-problems", state.onlyProblems);
     renderTopbar();
     renderRail();
@@ -631,89 +635,185 @@
     </div>`;
   }
 
+  const OV_SYS = {
+    navigation: { label: "Navigation & GPS", section: "gps", icon: "gps" },
+    rc: { label: "RC link", section: "rc", icon: "rc" },
+    power: { label: "Power & safety net", section: "power", icon: "power" },
+    propulsion: { label: "Propulsion", section: "propulsion", icon: "propulsion" },
+    vibration: { label: "Vibration & EKF", section: "vibration", icon: "vibration" },
+    attitude: { label: "Attitude & control", section: "attitude", icon: "attitude" },
+    flight: { label: "Flight & ending", section: "flights", icon: "flights" },
+    integrity: { label: "Recording integrity", section: "integrity", icon: "integrity" },
+  };
+
+  function ovModeBands(a) {
+    const span = (a.identity || {}).span_s || 1;
+    const modes = (a.events || []).filter((e) => e.kind === "mode").sort((x, y) => x.t - y.t);
+    const out = [];
+    const cols = ["#2457C5", "#5B86DD", "#237A4B", "#94600F", "#6B5AA6", "#8C99A3"];
+    for (let i = 0; i < modes.length; i++) {
+      const m = modes[i];
+      const end = i + 1 < modes.length ? modes[i + 1].t : span;
+      if (end > m.t) out.push({ t0: m.t, t1: end, name: m.name || m.text || "MODE", color: cols[i % cols.length] });
+    }
+    return out;
+  }
+
+  function ovMapSvg(a) {
+    const tr = a.track || {};
+    if (!tr.available || !(tr.t || []).length) return "";
+    const lat = tr.lat || [], lng = tr.lng || [], rel = tr.rel_m || [];
+    const home = tr.home || { lat: lat[0], lng: lng[0] };
+    const kx = 111320 * Math.cos(home.lat * Math.PI / 180), ky = 110540;
+    const raw = [];
+    for (let i = 0; i < lat.length; i++) {
+      if (!isNum(lat[i]) || !isNum(lng[i])) continue;
+      raw.push({ x: (lng[i] - home.lng) * kx, y: (lat[i] - home.lat) * ky, t: tr.t[i], rel: isNum(rel[i]) ? +rel[i] : null });
+    }
+    if (raw.length < 2) return "";
+    const dsort = raw.map((p) => Math.hypot(p.x, p.y)).sort((x, y) => x - y);
+    const p95 = dsort[Math.floor(dsort.length * 0.95)] || 1;
+    const cut = Math.max(2000, p95 * 3);
+    const inl = raw.filter((p) => Math.hypot(p.x, p.y) <= cut);
+    const pts = inl.length >= Math.max(20, raw.length * 0.5) ? inl : raw;
+    const step = Math.max(1, Math.floor(pts.length / 450));
+    const draw = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+    const omitted = raw.length - pts.length;
+    const mission = (a.mission || []).filter((m) => m.lat != null && m.lng != null).map((m) => ({ ...m, x: (m.lng - home.lng) * kx, y: (m.lat - home.lat) * ky }));
+    const W = 720, H = 300, pad = 32;
+    const xs = draw.map((p) => p.x).concat(mission.map((m) => m.x), [0]);
+    const ys = draw.map((p) => p.y).concat(mission.map((m) => m.y), [0]);
+    let minx = Math.min.apply(null, xs), maxx = Math.max.apply(null, xs), miny = Math.min.apply(null, ys), maxy = Math.max.apply(null, ys);
+    if (maxx - minx < 10) { minx -= 10; maxx += 10; }
+    if (maxy - miny < 10) { miny -= 10; maxy += 10; }
+    const sc = Math.min((W - 2 * pad) / (maxx - minx), (H - 2 * pad) / (maxy - miny));
+    const ox = pad + ((W - 2 * pad) - (maxx - minx) * sc) / 2, oy = pad + ((H - 2 * pad) - (maxy - miny) * sc) / 2;
+    const X = (x) => ox + (x - minx) * sc, Y = (y) => H - oy - (y - miny) * sc;
+    const rv = draw.map((p) => p.rel).filter((v) => v != null).sort((x, y) => x - y);
+    const lo = rv.length ? rv[Math.floor(rv.length * 0.02)] : 0, hi = rv.length ? rv[Math.floor(rv.length * 0.98)] : 1;
+    const cols = ["#9DB7F0", "#5B86DD", "#2457C5", "#4C4AA8", "#8C99A3"];
+    const bucket = (p) => p.rel == null ? 2 : Math.max(0, Math.min(4, Math.floor(((p.rel - lo) / Math.max(1, hi - lo)) * 5)));
+    let out = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Flight track map">`;
+    out += `<rect x="${pad}" y="${pad}" width="${W - 2 * pad}" height="${H - 2 * pad}" fill="#F7F9F8" stroke="#E3E9E6"/>`;
+    for (let i = 1; i < 4; i++) {
+      out += `<line x1="${pad}" x2="${W - pad}" y1="${(pad + (H - 2 * pad) * i / 4).toFixed(0)}" y2="${(pad + (H - 2 * pad) * i / 4).toFixed(0)}" stroke="#E9EEEC"/>`;
+      out += `<line y1="${pad}" y2="${H - pad}" x1="${(pad + (W - 2 * pad) * i / 4).toFixed(0)}" x2="${(pad + (W - 2 * pad) * i / 4).toFixed(0)}" stroke="#E9EEEC"/>`;
+    }
+    for (let i = 1; i < draw.length; i++) {
+      const p0 = draw[i - 1], p1 = draw[i];
+      out += `<line x1="${X(p0.x).toFixed(1)}" y1="${Y(p0.y).toFixed(1)}" x2="${X(p1.x).toFixed(1)}" y2="${Y(p1.y).toFixed(1)}" stroke="${cols[bucket(p1)]}" stroke-width="2.1" stroke-linecap="round"/>`;
+    }
+    mission.forEach((m) => {
+      out += `<rect x="${(X(m.x) - 5).toFixed(1)}" y="${(Y(m.y) - 5).toFixed(1)}" width="10" height="10" rx="2" fill="#fff" stroke="#2457C5" stroke-width="1.3"/>`;
+      out += `<text x="${(X(m.x) + 7).toFixed(1)}" y="${(Y(m.y) + 3).toFixed(1)}" font-size="9" fill="#2457C5" font-family="IBM Plex Mono,monospace">${esc(m.num)}</text>`;
+    });
+    out += `<circle cx="${X(0).toFixed(1)}" cy="${Y(0).toFixed(1)}" r="4" fill="#237A4B" stroke="#fff" stroke-width="1.5"/>`;
+    out += `<text x="${W - pad - 6}" y="${pad + 14}" text-anchor="end" font-size="9.5" fill="#52616B" font-family="IBM Plex Mono,monospace">N</text>`;
+    if (omitted) out += `<text x="${pad + 6}" y="${H - pad - 6}" font-size="9.5" fill="#52616B" font-family="IBM Plex Mono,monospace">${fmtInt(omitted)} outlying fix(es) omitted from scale</text>`;
+    out += "</svg>";
+    return out;
+  }
+
   function overviewHtml(a) {
-    const v = String((a.headline || {}).verdict || "UNKNOWN").toLowerCase();
-    const fl = flightsOf(a);
+    const hl = a.headline || {};
+    const v = String(hl.verdict || "UNKNOWN").toLowerCase();
     const m = a.metrics || {};
     const pm = m.path || {};
-    const fb = m.fall || {};
     const bat = m.battery || {};
-    const peak = fl.reduce((mx, f) => Math.max(mx, f.peak_agl_m || 0), 0);
+    const g0 = ((m.gps || {}).receivers || [])[0] || {};
+    const span = (a.identity || {}).span_s || 0;
+    const fl = flightsOf(a);
     const airS = fl.reduce((s, f) => s + (f.duration_s || 0), 0);
-
-    const cats = SECTIONS.map((s, i) => {
-      const st = secStatus(a, s);
-      return `<button class="cat" data-goto="${s.id}">
-        <span class="cat-ic c${i % 8}">${IC[s.icon] || ""}${st ? `<i class="cat-dot st-${st.toLowerCase()}"></i>` : ""}</span>
-        <span class="cat-l">${esc(s.label)}</span></button>`;
-    }).join("");
-
     const soft = (a.checks || []).filter((c) => c.status === "FAIL" || c.status === "CAUTION");
-    const sorted = soft.slice().sort((x, y) => {
-      const sx = x.status === "FAIL" ? 0 : 1;
-      const sy = y.status === "FAIL" ? 0 : 1;
+    soft.sort((x, y) => {
+      const sx = x.status === "FAIL" ? 0 : 1, sy = y.status === "FAIL" ? 0 : 1;
       if (sx !== sy) return sx - sy;
-      const ix = FINDING_ORDER.indexOf(x.id);
-      const iy = FINDING_ORDER.indexOf(y.id);
+      const ix = FINDING_ORDER.indexOf(x.id), iy = FINDING_ORDER.indexOf(y.id);
       return (ix < 0 ? 999 : ix) - (iy < 0 ? 999 : iy);
     });
-    const findings = sorted.slice(0, 5).map((f) => `
-      <button class="finding st-${f.status.toLowerCase()}" data-goto="${GROUP_SECTION[f.group] || "allchecks"}" data-check="${esc(f.id)}">
-        <div class="fd-top">${chip(f.status)}<span class="fd-title">${esc(f.title)}</span></div>
-        <div class="fd-sum">${esc(f.summary)}</div>
-        <span class="fd-go">View evidence ›</span>
-      </button>`).join("");
-
-    const score = (a.scorecard || []).map((s) => {
-      const c = groupCounts(a, s.group);
-      const bits = [
-        c.FAIL ? `${c.FAIL} fail` : "", c.CAUTION ? `${c.CAUTION} caution` : "",
-        c.PASS ? `${c.PASS} pass` : "", c.UNKNOWN ? `${c.UNKNOWN} n/a` : "",
-      ].filter(Boolean).join(" · ");
-      return `<button class="score-card st-${String(s.status).toLowerCase()}" data-goto="${GROUP_SECTION[s.group] || "overview"}">
-        <div class="sc-top">${chip(s.status)}<span class="sc-name">${esc(s.title)}</span></div>
-        <div class="sc-counts">${esc(bits || "no checks")}</div>
+    const topFindings = soft.slice(0, 3).map((f) => {
+      const target = GROUP_SECTION[f.group] || "allchecks";
+      const ev = (f.evidence || [])[0] || "";
+      return `<button class="ov-finding" data-goto="${target}" data-check="${esc(f.id)}">
+        <span class="ov-fi-ic ${f.status === "FAIL" ? "fail" : "caution"}">${f.status === "FAIL" ? "✕" : "!"}</span>
+        <span>
+          <span class="ov-fi-top"><span class="ov-fi-title">${esc(f.title)}</span><span class="ov-fi-tag">${esc(f.id)}</span></span>
+          <span class="ov-fi-sum">${esc(f.summary || "")}</span>
+          <span class="ov-pills"><span class="ov-pill">${esc((OV_SYS[f.group] || {}).label || f.group)}</span>${ev ? `<span class="ov-pill">${esc(ev.slice(0, 42))}${ev.length > 42 ? "…" : ""}</span>` : ""}<span class="ov-link">Inspect ›</span></span>
+        </span>
       </button>`;
     }).join("");
-
-    const fixes = a.fixes || [];
-    const topFixes = fixes.slice(0, 3).map((f, i) => `<div class="step">
-        <div class="step-no">${i + 1}</div>
-        <div class="step-b"><div class="step-title">${esc(f.title)} ${prio(f.priority)}</div>
-        <div class="step-d">${esc(f.detail)}</div></div></div>`).join("");
-
-    return `<section class="sec" id="sec-overview">
-      <div class="verdict-banner st-${v}">
-        <div class="vb-ic" aria-hidden="true">${v === "fail" ? "✕" : v === "caution" ? "!" : v === "pass" ? "✓" : "?"}</div>
-        <div class="vb-body">
-          <div class="vb-kicker">${esc(a.headline.verdict)} · overall verdict</div>
-          <div class="vb-title">${esc(a.headline.title)}</div>
-          <div class="vb-sum">${esc(a.headline.summary || "")}</div>
+    const score = a.scorecard || [];
+    const tiles = score.map((sc) => {
+      const meta = OV_SYS[sc.group] || { label: sc.title, section: "allchecks", icon: "overview" };
+      const cks = checksOfGroup(a, sc.group);
+      const bad = cks.filter((c) => c.status === "FAIL" || c.status === "CAUTION");
+      const counts = { FAIL: 0, CAUTION: 0, PASS: 0, UNKNOWN: 0 };
+      cks.forEach((c) => { counts[c.status] = (counts[c.status] || 0) + 1; });
+      const bits = [counts.FAIL ? counts.FAIL + " fail" : "", counts.CAUTION ? counts.CAUTION + " caution" : "", counts.UNKNOWN ? counts.UNKNOWN + " n/a" : ""].filter(Boolean).join(" · ") || "all pass";
+      return `<button class="ov-tile" data-goto="${meta.section}">
+        <span class="ov-tile-top"><span class="ov-tile-ic">${IC[meta.icon] || ""}</span><span class="ov-tile-name">${esc(meta.label)}</span>${chip(sc.status)}</span>
+        <span class="ov-tile-reason">${esc((bad[0] && bad[0].summary) || (cks[0] && cks[0].summary) || "No issues detected.")}</span>
+        <span class="ov-tile-meta"><span>${esc(bits)}</span><span>${cks.length} checks</span></span>
+      </button>`;
+    }).join("");
+    const flightCards = a.flights.filter((f) => f.kind === "flight").map((f) => {
+      const st = f.outcome === "landed" ? "pass" : f.outcome === "cut_off" ? "fail" : "caution";
+      const stt = { pass: "PASS", fail: "FAIL", caution: "CAUTION" }[st];
+      return `<button class="ov-flight" data-goto="flights">
+        <span class="ov-fl-top"><span class="ov-fl-no">${esc(f.n)}</span><span class="ov-fl-title">${esc(f.label)}</span>${chip(stt)}</span>
+        <span class="ov-fl-facts"><span><b>${fmtT(f.duration_s)}</b><span>duration</span></span><span><b>${fmtInt(f.peak_agl_m)} m</b><span>peak AGL</span></span><span><b>${esc(f.mode || "—")}</b><span>mode</span></span></span>
+      </button>`;
+    }).join("");
+    const bands = ovModeBands(a).map((b) => `<span class="ov-band" style="left:${(b.t0 / span * 100).toFixed(2)}%;width:${((b.t1 - b.t0) / span * 100).toFixed(2)}%;background:${b.color}22"></span>`).join("");
+    const marks = (a.events || []).filter((e) => e.kind === "mode" || e.severity === "failsafe").slice(0, 60).map((e) => `<i style="left:${(e.t / span * 100).toFixed(2)}%;background:${e.kind === "mode" ? "#2457C5" : "#94600F"}"></i>`).join("");
+    const mapSvg = ovMapSvg(a);
+    const trackMeta = a.track && a.track.available ? `${a.track.source || "track"} · ${fmtInt(a.track.count)} fixes · height above home` : "no position data";
+    return `<section class="sec" id="sec-overview" style="background:transparent;border:0;padding:0;margin:0">
+      <div class="ov-card ov-verdict ${v === "caution" ? "caution" : v === "pass" ? "pass" : ""}">
+        <div>
+          <div class="ov-topline">${chip(hl.verdict || "UNKNOWN")}<span class="ov-kicker">Overall verdict</span>${(a.warnings || []).length ? `<span class="ov-notes" title="${esc((a.warnings || []).join(" · "))}">${a.warnings.length} note${a.warnings.length > 1 ? "s" : ""} on this log</span>` : ""}</div>
+          <h1>${esc(hl.title || "")}</h1>
+          <p class="ov-sum">${esc(hl.summary || "")}</p>
+        </div>
+        <div class="ov-facts">
+          <div class="ov-fact"><b>${fmtInt(pm.peak_agl_m)} m</b><span>peak AGL</span></div>
+          <div class="ov-fact"><b>${fmtT(span)}</b><span>duration</span></div>
+          <div class="ov-fact"><b>${fmt(g0.lost_fix_s, 1)} s</b><span>GPS lost</span></div>
+          <div class="ov-fact"><b>${fmt(bat.volt_min, 1)} V</b><span>min pack</span></div>
         </div>
       </div>
-      <p class="lead">${esc((a.narrative || {}).what_happened || "")}</p>
-      ${(a.warnings || []).length ? `<div class="callout info"><div class="callout-title">Notes on this log</div><ul>${a.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
-      ${notesCard(a)}
-      <div class="tools-row">
-        <button class="btn" id="btn-compare2">Compare with another log</button>
-        <a class="btn" href="/api/analysis/${encodeURIComponent(a.id)}/html" download>Self-contained HTML</a>
-        <a class="btn" href="/api/analysis/${encodeURIComponent(a.id)}/bundle" download>Evidence bundle (ZIP)</a>
-        <a class="btn btn-line" href="/api/analysis/${encodeURIComponent(a.id)}/export/csv" download>Series CSV</a>
+      <div class="ov-grid">
+        <div class="ov-card">
+          <div class="ov-card-h"><div><h3>Flight track</h3><small>${esc(trackMeta)}</small></div><div class="ov-chips"><span class="ov-chip active">Altitude</span><span class="ov-chip">Speed</span><span class="ov-chip">Mode</span></div></div>
+          ${mapSvg ? `<div class="ov-map-wrap">${mapSvg}</div>
+          <div class="ov-scrub"><div class="ov-scrub-track">${bands}<div class="ov-marks">${marks}</div><div class="ov-ph" style="left:60%"></div></div>
+            <div class="ov-axis"><span>0s</span><span>${fmtT(span / 3)}</span><span>${fmtT(span * 2 / 3)}</span><span>${fmtT(span)}</span></div></div>` : `<div class="callout info">No position track in this log.</div>`}
+          <div class="ov-map-foot"><span><i style="background:#237A4B"></i>home</span><span><i style="border:1px solid #2457C5;background:#fff"></i>planned waypoint</span><span><i style="color:#B23A32">✕</i>impact</span><span style="flex:1"></span>
+            <a class="btn-ghost" href="/api/analysis/${encodeURIComponent(a.id)}/export/kml" download>KML</a>
+            <a class="btn-ghost" href="/api/analysis/${encodeURIComponent(a.id)}/export/gpx" download>GPX</a>
+            <a class="btn-ghost" href="/api/analysis/${encodeURIComponent(a.id)}/export/geojson" download>GeoJSON</a>
+            <a class="btn-ghost" href="/api/analysis/${encodeURIComponent(a.id)}/export/csv" download>Series CSV</a></div>
+        </div>
+        <div class="ov-card">
+          <div class="ov-card-h"><h3>Needs attention</h3><span class="ov-attn-count">${soft.length} findings</span></div>
+          ${topFindings || '<div class="empty">No failing or caution findings.</div>'}
+          <div class="ov-attn-foot"><span class="ov-attn-count">${score.filter((s) => s.status === "FAIL").length} systems failing</span><button class="ov-link" data-goto="allchecks" style="margin-left:0">View all ${a.checks.length} checks ›</button></div>
+        </div>
       </div>
-      <div class="cats">${cats}</div>
-      <div class="stats">
-        ${stat(IC.flights, "c0", fmtT(airS), "airborne", fl.length + " flight" + (fl.length === 1 ? "" : "s"))}
-        ${stat(IC.gps, "c1", fmtInt(pm.max_out_m) + " m", "max distance", pm.path_m != null ? fmtInt(pm.path_m) + " m path" : "")}
-        ${stat(IC.attitude, "c2", fmtInt(peak) + " m", "peak height", "AGL")}
-        ${stat(IC.propulsion, "c3", fmt(pm.max_speed_ms, 1) + " m/s", "max speed", "")}
-        ${stat(IC.vibration, "c4", fb.height_m != null ? fmtInt(fb.height_m) + " m" : "—", "fall height", fb.mean_vs != null ? fmt(fb.mean_vs, 1) + " m/s mean" : "no fall")}
-        ${stat(IC.power, "c5", fmt(bat.volt_start, 1) + " → " + fmt(bat.volt_min, 1) + " V", "pack voltage", bat.monitored ? "monitored: " + bat.monitored : "")}
-      </div>
-      ${phaseHtml(a)}
-      ${findings ? `<h3 class="h3">Key findings</h3><div class="findings">${findings}</div>` : ""}
-      <h3 class="h3">Scorecard</h3>
-      <div class="score-grid">${score}</div>
-      ${topFixes ? `<h3 class="h3">Fix first</h3><div class="steps">${topFixes}</div>` : ""}
+      <div class="ov-sec-head"><h3>System health</h3><span>${score.length} systems · ${(a.checks || []).filter((c) => c.status === "FAIL").length} fail · ${(a.checks || []).filter((c) => c.status === "CAUTION").length} caution</span></div>
+      <div class="ov-sys-grid">${tiles}</div>
+      ${flightCards ? `<div class="ov-sec-head"><h3>Flights</h3><span>${fl.length} flights · ${fmtT(airS)} airborne</span></div><div class="ov-flights">${flightCards}</div>` : ""}
+      <details class="ov-card ov-what" style="margin-top:14px">
+        <summary>What happened, analyst notes and export tools</summary>
+        <p>${esc((a.narrative || {}).what_happened || "")}</p>
+        ${notesCard(a)}
+        <div class="tools-row">
+          <button class="btn" id="btn-compare2">Compare with another log</button>
+          <a class="btn" href="/api/analysis/${encodeURIComponent(a.id)}/html" download>Self-contained HTML</a>
+          <a class="btn" href="/api/analysis/${encodeURIComponent(a.id)}/bundle" download>Evidence bundle (ZIP)</a>
+        </div>
+      </details>
     </section>`;
   }
 
@@ -1842,8 +1942,7 @@
       e.target.value = "";
       if (f) uploadFile(f);
     });
-    const brand = $("#brand-home");
-    if (brand) brand.onclick = () => { if (state.analysis) goHome(); };
+    $$(".brand-home").forEach((b) => { b.onclick = () => { if (state.analysis || state.compare) goHome(); }; });
     let dragDepth = 0;
     const canImport = () => !document.querySelector(".progress-view");
     document.addEventListener("dragenter", (e) => {

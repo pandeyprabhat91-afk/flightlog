@@ -1,54 +1,51 @@
-/* FlightLog design tokens - technical dossier theme */
-@font-face { font-family: "Fira Sans"; src: url("fira-sans-regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: "Fira Sans"; src: url("fira-sans-semibold.ttf") format("truetype"); font-weight: 600; font-style: normal; font-display: swap; }
-@font-face { font-family: "Fira Sans"; src: url("fira-sans-bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
-@font-face { font-family: "IBM Plex Mono"; src: url("ibm-plex-mono-regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+/* FlightLog design tokens — forensic cockpit (Roboto + IBM Plex Mono) */
+@font-face { font-family: "Roboto"; src: url("roboto-var.ttf") format("truetype"); font-weight: 100 900; font-stretch: 75% 100%; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("ibm-plex-mono-regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
 
 :root {
-  --bg: #F2F4F3;
+  --canvas: #F3F5F4;
   --surface: #FFFFFF;
   --surface-2: #F7F9F8;
   --surface-3: #ECF0EE;
-  --border: #D9E0DD;
-  --border-soft: #E8EDEA;
+  --border: #DCE3E0;
+  --border-soft: #E9EEEC;
   --border-strong: #BDC9C4;
-  --ink: #17212A;
-  --muted: #50606B;
-  --faint: #7B8892;
+  --ink: #111A22;
+  --muted: #52616B;
+  --faint: #7E8B94;
 
-  --brand: #1B5E66;
-  --brand-strong: #13464D;
-  --brand-soft: #E8F1F0;
-  --brand-softer: #F3F8F7;
+  --brand: #2457C5;
+  --brand-strong: #193F97;
+  --brand-soft: #EAF0FC;
+  --brand-softer: #F4F7FD;
 
-  --green: #2B6B4B;
+  --green: #237A4B;
   --green-soft: #E7F1EB;
-  --red: #A83A30;
-  --red-soft: #F7E9E7;
+  --red: #B23A32;
+  --red-soft: #F8E9E7;
   --amber: #94600F;
   --amber-soft: #F7EFDF;
-  --slate: #5D6A74;
-  --slate-soft: #EDF1F3;
-  --teal: #1F6B72;
-  --teal-soft: #E7F1F1;
-  --violet: #585278;
-  --violet-soft: #EEEDF4;
-  --blue: #2F5E86;
-  --blue-soft: #E8F0F6;
-  --pink: #8B3A5C;
-  --pink-soft: #F4E9EE;
+  --slate: #6F7C86;
+  --slate-soft: #EEF1F3;
+  --teal: #2B7A78;
+  --teal-soft: #E7F2F1;
+  --violet: #6B5AA6;
+  --violet-soft: #EFEDF6;
+  --blue: #2457C5;
+  --blue-soft: #EAF0FC;
 
+  --bg: var(--canvas);
   --radius-xl: 10px;
-  --radius-lg: 8px;
-  --radius: 6px;
-  --radius-sm: 5px;
+  --radius-lg: 10px;
+  --radius: 8px;
+  --radius-sm: 6px;
   --radius-pill: 999px;
 
-  --shadow-sm: 0 1px 0 rgba(18, 32, 40, .02);
-  --shadow: 0 4px 16px rgba(18, 32, 40, .07);
-  --shadow-pop: 0 14px 38px rgba(18, 32, 40, .18);
+  --shadow-sm: 0 1px 0 rgba(16, 24, 31, .03);
+  --shadow: 0 4px 16px rgba(16, 24, 31, .07);
+  --shadow-pop: 0 16px 44px rgba(16, 24, 31, .2);
 
-  --sans: "Fira Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sans: "Roboto", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 

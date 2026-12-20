@@ -4,33 +4,46 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FlightLog · Forensic DataFlash analysis</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231B5E66'/%3E%3Cpath d='M16 6l8 10-8 10-8-10z' fill='none' stroke='white' stroke-width='2.6' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2310181F'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-size='13' font-weight='600' fill='white'%3EFL%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body data-view="home">
 <div id="app">
-  <header class="topbar">
-    <button class="brand" id="brand-home" aria-label="FlightLog home">
-      <span class="brand-mark" aria-hidden="true">FL</span>
-      <span class="brand-txt"><span class="brand-name">FlightLog</span><span class="brand-sub">Forensic DataFlash analysis</span></span>
-    </button>
-    <div class="search" id="search-wrap">
-      <svg class="search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
-      <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="Search findings, checks, sections, events" aria-label="Search report">
-      <kbd>/</kbd>
-      <div class="search-panel hidden" id="search-panel" role="listbox" aria-label="Search results"></div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <button class="brand brand-home" id="brand-home" aria-label="FlightLog home">
+        <span class="brand-mark" aria-hidden="true">FL</span>
+        <span class="brand-txt"><span class="brand-name">FlightLog</span><span class="brand-sub">Forensic dossier</span></span>
+      </button>
+      <nav class="rail" id="rail" aria-label="Sections"></nav>
+      <div class="side-foot">
+        <div class="local"><i></i>Local only <span>No network</span></div>
+        <div class="mini-meta">Engine <span id="side-engine">0.3.1</span></div>
+        <div class="mini-meta" id="side-file"></div>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <button class="brand brand-top brand-home" id="brand-home-top" aria-label="FlightLog home">
+          <span class="brand-mark" aria-hidden="true">FL</span>
+          <span class="brand-txt"><span class="brand-name">FlightLog</span><span class="brand-sub">Forensic dossier</span></span>
+        </button>
+        <div class="search" id="search-wrap">
+          <svg class="search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+          <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="Search findings, checks, events" aria-label="Search report">
+          <kbd>/</kbd>
+          <div class="search-panel hidden" id="search-panel" role="listbox" aria-label="Search results"></div>
+        </div>
+        <div class="topbar-file" id="topbar-file"></div>
+        <div class="topbar-actions" id="topbar-actions"></div>
+      </header>
+      <main class="main" id="main" tabindex="-1"></main>
     </div>
-    <div class="topbar-file" id="topbar-file"></div>
-    <div class="topbar-actions" id="topbar-actions"></div>
-  </header>
-  <div class="shell">
-    <nav class="rail" id="rail" aria-label="Sections"></nav>
-    <main class="main" id="main" tabindex="-1"></main>
   </div>
   <button class="totop" id="totop" aria-label="Back to top" title="Back to top">↑</button>
   <div class="dropoverlay" id="dropoverlay" aria-hidden="true">
-    <div class="do-box"><div class="do-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div><div>Drop a <b>.BIN</b> flight log to analyse</div></div>
+    <div class="do-box"><div class="do-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div><div>Drop a <b>.BIN</b> flight log to analyse</div></div>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <input type="file" id="file-input" class="vh-file" tabindex="-1" aria-label="Choose a flight log file">

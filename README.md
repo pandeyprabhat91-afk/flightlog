@@ -14,8 +14,7 @@ ranked fixes, an Analysis JSON, a local web UI, and a one-click PDF dossier repo
   bytes always produce identical findings.
 - **Target:** ArduCopter 4.7.2 (`CubeOrangePlus`). Other vehicles or missing sensors
   degrade to `UNKNOWN` with an explanation instead of guessing.
-- **Design:** technical-dossier interface with bundled Fira Sans / IBM Plex Mono, ledger-style
-  metrics, hairline tables, monochrome line icons and a restrained teal/ink palette.
+- **Design:** forensic cockpit interface with bundled Roboto + IBM Plex Mono, ink sidebar, cobalt primary accent, verdict strip + fact ledger, track map hero, needs-attention stack and system health tiles.
 - **Stack:** Python ≥ 3.11, `pymavlink`, `numpy`; `reportlab` + `matplotlib` for PDF;
   vanilla JS + SVG UI served by the Python standard-library HTTP server.
 
