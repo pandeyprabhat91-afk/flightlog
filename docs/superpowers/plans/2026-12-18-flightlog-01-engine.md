@@ -151,7 +151,7 @@ select = ["E", "F", "I", "UP", "B"]
 - [ ] **Step 4: Setup venv and run tests**
 
 ```bash
-cd /Users/prabhat/Desktop/km/flightlog
+cd flightlog
 python3 -m venv .venv
 .venv/bin/pip install -q -e ".[dev]"
 .venv/bin/pytest tests/test_enums.py -v && .venv/bin/ruff check src tests
