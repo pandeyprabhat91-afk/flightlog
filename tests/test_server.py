@@ -1,5 +1,6 @@
 import http.client
 import json
+import os
 import threading
 import time
 
@@ -185,4 +186,26 @@ def test_analysis_pdf_route(tmp_path, monkeypatch):
         assert r.status == 404
     finally:
         srv.shutdown()
+        srv.server_close()
+
+
+def test_session_token_persists_private(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLIGHTLOG_HOME", str(tmp_path / "home1"))
+    tok = server.session_token()
+    assert len(tok) == 32 and all(c in "0123456789abcdef" for c in tok)
+    path = tmp_path / "home1" / "session.token"
+    assert path.read_text().strip() == tok
+    if os.name == "posix":
+        assert (path.stat().st_mode & 0o777) == 0o600
+    assert server.session_token() == tok
+    monkeypatch.setenv("FLIGHTLOG_HOME", str(tmp_path / "home2"))
+    assert server.session_token() != tok
+
+
+def test_make_server_defaults_to_persistent_token(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLIGHTLOG_HOME", str(tmp_path))
+    srv = server.make_server(port=0)
+    try:
+        assert srv.token == server.session_token()
+    finally:
         srv.server_close()

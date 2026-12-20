@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import threading
 import webbrowser
@@ -249,18 +250,46 @@ _LANDING_HTML = (
     "<h1>FlightLog is running \u2014 open the launch link</h1>\n"
     "<p>This address needs the one-time token printed at startup, otherwise any web page "
     "could talk to it.</p>\n"
-    "<p>Run <code>flightlog serve</code> in a terminal, or open the URL logged in "
-    "<code>flightlog/out/server.log</code>.</p>\n"
+    "<p>Open the launch link printed in the Terminal window where FlightLog is "
+    "running — it carries the session token this machine expects.</p>\n"
     "</div></body></html>"
 ).encode("utf-8")
 
 
+DEFAULT_PORT = 8765
+_TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def session_token() -> str:
+    """Stable per-user session token kept in private app data so open tabs survive restarts."""
+    path = history.data_dir() / "session.token"
+    try:
+        tok = path.read_text().strip()
+        if _TOKEN_RE.match(tok):
+            return tok
+    except OSError:
+        pass
+    tok = secrets.token_hex(16)
+    try:
+        path.write_text(tok)
+        path.chmod(0o600)
+    except OSError:
+        pass
+    return tok
+
+
 def make_server(token: str | None = None, port: int = 0) -> AppServer:
-    return AppServer(("127.0.0.1", port), token or secrets.token_hex(16))
+    return AppServer(("127.0.0.1", port), token or session_token())
 
 
-def serve(port: int = 0, open_browser: bool = True) -> int:
-    srv = make_server(port=port)
+def serve(port: int | None = None, open_browser: bool = True) -> int:
+    wanted = DEFAULT_PORT if port is None else port
+    try:
+        srv = make_server(port=wanted)
+    except OSError:
+        if wanted != DEFAULT_PORT:
+            raise
+        srv = make_server(port=0)
     real_port = srv.server_address[1]
     url = f"http://127.0.0.1:{real_port}/?t={srv.token}"
     print(f"FlightLog {__version__} — open {url}", flush=True)

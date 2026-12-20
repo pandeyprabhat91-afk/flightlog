@@ -31,12 +31,17 @@
   };
   const prio = (p) => `<span class="prio prio-${esc(String(p || "").toLowerCase())}">${esc(p)}</span>`;
 
+  const SESSION_MSG = "Session expired — reopen the FlightLog launch link printed in the Terminal, then retry.";
+
   async function api(path, opts) {
     const r = await fetch(path, opts || {});
     if (!r.ok) {
       let msg = String(r.status);
       try { msg = (await r.json()).error || msg; } catch (e) { /* ignore */ }
-      throw new Error(msg);
+      if (r.status === 401) msg = SESSION_MSG;
+      const err = new Error(msg);
+      err.status = r.status;
+      throw err;
     }
     return r.json();
   }
@@ -101,6 +106,7 @@
     eventsState: { filter: "all", q: "", expanded: false, allRendered: false },
     checksFilter: "all", searchSel: -1, searchResults: [],
     chartRange: "flights", evTotal: 0, evUtcBase: null, spyLockUntil: 0, spyScrolling: false,
+    historyError: null,
   };
 
   /* ---------------- analysis helpers ---------------- */
@@ -349,7 +355,7 @@
             <div class="dz-ic" aria-hidden="true">⬆</div>
             <div class="dz-txt">
               <div class="dz-main">Drop a <b>.BIN</b> flight log here</div>
-              <div class="dz-sub">or <span class="dz-link">browse files</span></div>
+              <div class="dz-sub">or <label for="file-input" class="dz-link">browse files</label></div>
             </div>
           </div>
         </div>
@@ -359,14 +365,18 @@
         </div>
       </section>`;
     bindDropzone();
-    try { state.history = await api("/api/history"); } catch (e) { state.history = []; }
+    state.historyError = null;
+    try { state.history = await api("/api/history"); } catch (e) { state.history = []; state.historyError = e; }
     renderRecents();
   }
 
   function bindDropzone() {
     const dz = $("#dropzone");
     if (!dz) return;
-    dz.onclick = () => $("#file-input").click();
+    dz.onclick = (e) => {
+      if (e.target && e.target.closest && e.target.closest("label[for='file-input']")) return;
+      $("#file-input").click();
+    };
     dz.onkeydown = (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#file-input").click(); }
     };
@@ -383,6 +393,10 @@
   function renderRecents() {
     const grid = $("#recent-grid");
     if (!grid) return;
+    if (state.historyError) {
+      grid.innerHTML = `<div class="callout err"><div class="callout-title">Could not load history</div>${esc(state.historyError.message)}</div>`;
+      return;
+    }
     const h = state.history || [];
     const cnt = $("#recent-count");
     if (cnt) cnt.textContent = h.length ? `${h.length} saved` : "";
@@ -469,6 +483,7 @@
       if (xhr.status !== 202) {
         let msg = "HTTP " + xhr.status;
         try { msg = JSON.parse(xhr.responseText).error || msg; } catch (e) { /* ignore */ }
+        if (xhr.status === 401) msg = SESSION_MSG;
         showProgressError(msg);
         return;
       }
@@ -1336,9 +1351,9 @@
     const brand = $("#brand-home");
     if (brand) brand.onclick = () => { if (state.analysis) goHome(); };
     let dragDepth = 0;
-    const onHome = () => document.body.dataset.view === "home" && !$(".progress-view");
+    const canImport = () => !document.querySelector(".progress-view");
     document.addEventListener("dragenter", (e) => {
-      if (!onHome() || !e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+      if (!canImport() || !e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
       dragDepth++;
       document.body.classList.add("dragging");
     });

@@ -28,8 +28,11 @@ python3 -m venv .venv
 .venv/bin/flightlog version
 ```
 
-`serve` is the default command. `GET /` without the token in `/?t=<token>` returns a styled
-403 page; opening the printed token URL sets an `HttpOnly`, `SameSite=Strict` session cookie.
+`serve` is the default command and listens on `127.0.0.1:8765` (falls back to a random
+port if 8765 is busy). `GET /` without the token in `/?t=<token>` returns a styled 403 page;
+opening the printed token URL sets an `HttpOnly`, `SameSite=Strict` session cookie. The
+token is generated once and stored `0600` in the app-data directory, so an already-open tab
+or browser cookie keeps working across server/binary restarts.
 
 ## Web UI
 

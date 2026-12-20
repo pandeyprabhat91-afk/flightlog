@@ -17,7 +17,12 @@ def main(argv=None) -> int:
     a.add_argument("path")
     a.add_argument("-o", "--out")
     s = sub.add_parser("serve", help="start the local web UI (default)")
-    s.add_argument("--port", type=int, default=0)
+    s.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="listen port (default 8765; random if busy; 0 = random)",
+    )
     s.add_argument("--no-open", action="store_true")
     r = sub.add_parser("report", help="analyse a .BIN log and write a PDF report")
     r.add_argument("path")
