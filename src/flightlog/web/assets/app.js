@@ -90,8 +90,8 @@
     vibration: "vibration", attitude: "attitude", flight: "flights", integrity: "integrity",
   };
   const C = {
-    brand: "#F07A12", teal: "#0E8A94", green: "#0C831F", red: "#D62F2F",
-    violet: "#6C4BD1", blue: "#1C6FD6", gray: "#98A2B3", amber: "#C97A0A",
+    brand: "#1B5E66", teal: "#2F7F7A", green: "#2B6B4B", red: "#A83A30",
+    violet: "#585278", blue: "#2F5E86", gray: "#8C989F", amber: "#94600F",
   };
   const FINDING_ORDER = [
     "power.sag_compensation", "power.current_sensor", "power.failsafe_fired", "power.critical_action",
@@ -361,15 +361,15 @@
       <section class="home">
         <div class="hero">
           <div class="hero-copy">
-            <span class="hero-badge">OFFLINE · PRIVATE · LOCAL</span>
-            <h1>Drop a flight log.<br>Read what really happened.</h1>
-            <p class="hero-sub">ArduPilot DataFlash <code>.BIN</code> — parsed, segmented and checked on this machine. Nothing leaves your computer.</p>
+            <span class="hero-badge">Offline · Deterministic · Local</span>
+            <h1>Flight-log forensics,<br>run on your machine.</h1>
+            <p class="hero-sub">Decode an ArduPilot DataFlash <code>.BIN</code> into a causal verdict, evidence-backed checks and an exportable dossier. No network, no model, no upload.</p>
           </div>
           <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Drop a .BIN flight log here or click to browse">
-            <div class="dz-ic" aria-hidden="true">⬆</div>
+            <div class="dz-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div>
             <div class="dz-txt">
-              <div class="dz-main">Drop a <b>.BIN</b> flight log here</div>
-              <div class="dz-sub">or <label for="file-input" class="dz-link">browse files</label></div>
+              <div class="dz-main">Drop a DataFlash <b>.BIN</b> file</div>
+              <div class="dz-sub">or <label for="file-input" class="dz-link">browse files</label> · analysed locally</div>
             </div>
           </div>
         </div>
@@ -863,7 +863,7 @@
     const relSorted = relVals.slice().sort((a, b) => a - b);
     const lo = useRel ? relSorted[Math.floor(relSorted.length * 0.02)] : 0;
     const hi = useRel ? relSorted[Math.min(relSorted.length - 1, Math.floor(relSorted.length * 0.98))] : 0;
-    const cols = ["#2E8C7E", "#1D7F93", "#6C4BD1", "#C97A0A", "#B03A2E"];
+    const cols = ["#2F7F7A", "#1B5E66", "#585278", "#94600F", "#A83A30"];
     const bucket = (p) => {
       if (!useRel || p.rel == null) return 1;
       return Math.min(cols.length - 1, Math.floor(((p.rel - lo) / Math.max(1e-9, hi - lo)) * cols.length));
@@ -879,14 +879,14 @@
       grid += `<line y1="${pad}" y2="${H - pad}" x1="${(W * i / 4).toFixed(0)}" x2="${(W * i / 4).toFixed(0)}" stroke="#EDF0F4" stroke-width="1"/>`;
     }
     let mk = "";
-    const mc = { takeoff: "#0C831F", impact: "#C92A2A", fall_start: "#C92A2A", crash_disarm: "#6C4BD1" };
+    const mc = { takeoff: "#2B6B4B", impact: "#A83A30", fall_start: "#A83A30", crash_disarm: "#585278" };
     markerPts.forEach((m) => {
       mk += `<circle cx="${X(m.x).toFixed(1)}" cy="${Y(m.y).toFixed(1)}" r="4.5" fill="${mc[m.kind] || "#8A94A3"}" stroke="#fff" stroke-width="1.5"><title>${esc(m.label || m.kind)} (T+${fmt(m.t, 1)} s)</title></circle>`;
     });
     mission.forEach((m) => {
-      mk += `<g><rect x="${(X(m.x) - 5).toFixed(1)}" y="${(Y(m.y) - 5).toFixed(1)}" width="10" height="10" rx="2" fill="#6C4BD1"><title>WP ${esc(m.num)} · ${esc(m.label)}${m.alt_m != null ? " · " + esc(m.alt_m) + " m " + esc(m.alt_ref || "") : ""}</title></rect><text x="${(X(m.x) + 7).toFixed(1)}" y="${(Y(m.y) + 3).toFixed(1)}" font-size="9" fill="#6C4BD1">${esc(m.num)}</text></g>`;
+      mk += `<g><rect x="${(X(m.x) - 5).toFixed(1)}" y="${(Y(m.y) - 5).toFixed(1)}" width="10" height="10" rx="2" fill="#585278"><title>WP ${esc(m.num)} · ${esc(m.label)}${m.alt_m != null ? " · " + esc(m.alt_m) + " m " + esc(m.alt_ref || "") : ""}</title></rect><text x="${(X(m.x) + 7).toFixed(1)}" y="${(Y(m.y) + 3).toFixed(1)}" font-size="9" fill="#585278">${esc(m.num)}</text></g>`;
     });
-    mk += `<circle cx="${X(0).toFixed(1)}" cy="${Y(0).toFixed(1)}" r="4" fill="#0C831F" stroke="#fff" stroke-width="1.5"><title>Home</title></circle>`;
+    mk += `<circle cx="${X(0).toFixed(1)}" cy="${Y(0).toFixed(1)}" r="4" fill="#2B6B4B" stroke="#fff" stroke-width="1.5"><title>Home</title></circle>`;
     if (est) mk += `<g><line x1="${(X(est.x) - 5).toFixed(1)}" y1="${(Y(est.y) - 5).toFixed(1)}" x2="${(X(est.x) + 5).toFixed(1)}" y2="${(Y(est.y) + 5).toFixed(1)}" stroke="#B03A2E" stroke-width="2"/><line x1="${(X(est.x) - 5).toFixed(1)}" y1="${(Y(est.y) + 5).toFixed(1)}" x2="${(X(est.x) + 5).toFixed(1)}" y2="${(Y(est.y) - 5).toFixed(1)}" stroke="#B03A2E" stroke-width="2"><title>Extrapolated end ±${esc(tr.last_estimate.uncertainty_m)} m</title></line></g>`;
     const svg = `<svg viewBox="0 0 ${W} ${H}" class="fl-map-svg" role="img" aria-label="Flight track map">
       ${grid}<rect x="${pad}" y="${pad}" width="${W - 2 * pad}" height="${H - 2 * pad}" fill="none" stroke="#D5DDE3" stroke-width="1"/>
@@ -899,7 +899,7 @@
     return `<div class="chart-card map-card">
       <h4>Flight track <span>${esc(tr.source || "")} · ${fmtInt(tr.count)} fixes · colour = ${useRel ? "height above home" : "flight path"}</span></h4>
       <div class="fl-map">${svg}</div>
-      <div class="map-legend"><span><i style="background:#0C831F"></i>home</span><span><i style="background:#6C4BD1"></i>planned waypoint</span>${est ? '<span><i class="mx" style="color:#B03A2E"></i>extrapolated end</span>' : ""}<span class="muted">${useRel ? `height ${fmt(lo, 0)}–${fmt(hi, 0)} m` : ""}</span></div>
+      <div class="map-legend"><span><i style="background:#2B6B4B"></i>home</span><span><i style="background:#585278"></i>planned waypoint</span>${est ? '<span><i class="mx" style="color:#A83A30"></i>extrapolated end</span>' : ""}<span class="muted">${useRel ? `height ${fmt(lo, 0)}–${fmt(hi, 0)} m` : ""}</span></div>
       ${note}${estTxt}${exp}
     </div>`;
   }

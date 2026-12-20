@@ -28,6 +28,7 @@ _MIME = {
     ".woff2": "font/woff2",
     ".json": "application/json",
     ".txt": "text/plain; charset=utf-8",
+    ".ttf": "font/ttf",
 }
 _CHUNK = 1 << 20
 MAX_UPLOAD = 2 * 1024**3

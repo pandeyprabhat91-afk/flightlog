@@ -2,11 +2,11 @@
 (function () {
   "use strict";
   const NS = "http://www.w3.org/2000/svg";
-  const GRID = "#EDF0F4";
-  const TICK = "#8B95A3";
+  const GRID = "#E7ECE9";
+  const TICK = "#6F7D87";
   const MK = {
-    takeoff: "#0C831F", impact: "#C92A2A", fall_start: "#C92A2A",
-    crash_disarm: "#C92A2A", disarm: "#8A94A3",
+    takeoff: "#2B6B4B", impact: "#A83A30", fall_start: "#A83A30",
+    crash_disarm: "#A83A30", disarm: "#7B8892",
   };
 
 
@@ -47,7 +47,7 @@
         let html = `<div class="ct-time">T+ ${fmtVal(t)} s</div>`;
         c.lines.forEach((l) => {
           const p = nearest(l.pts, t);
-          if (p) html += `<div class="ct-row"><i style="background:${l.color || "#FC8019"}"></i>${l.name || ""}<b>${fmtVal(p[1])}</b></div>`;
+          if (p) html += `<div class="ct-row"><i style="background:${l.color || "#1B5E66"}"></i>${l.name || ""}<b>${fmtVal(p[1])}</b></div>`;
         });
         c.tip.innerHTML = html;
         c.tip.style.display = "block";
@@ -197,7 +197,7 @@
     svg.style.height = "auto";
     svg.style.display = "block";
 
-    const MODE_COLS = ["#F07A12", "#0E8A94", "#6C4BD1", "#0C831F", "#C97A0A", "#1C6FD6"];
+    const MODE_COLS = ["#1B5E66", "#2F7F7A", "#585278", "#2B6B4B", "#94600F", "#2F5E86"];
     (spec.modeBands || []).forEach((b, i) => {
       const x1 = Math.max(m.l, Math.min(W - m.r, X(Math.max(xmin, b.t0))));
       const x2 = Math.max(m.l, Math.min(W - m.r, X(Math.min(xmax, b.t1))));
@@ -263,7 +263,7 @@
     lines.forEach((l) => {
       const d = l.pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join(" ");
       const path = seg("path", {
-        d, fill: "none", stroke: l.color || "#FC8019", "stroke-width": l.width || 2,
+        d, fill: "none", stroke: l.color || "#1B5E66", "stroke-width": l.width || 2,
         "stroke-linejoin": "round", "stroke-linecap": "round",
       });
       if (l.dash) path.setAttribute("stroke-dasharray", l.dash);
@@ -296,7 +296,7 @@
       lines.forEach((l) => {
         const it = document.createElement("span");
         it.className = "legend-item";
-        it.innerHTML = `<i style="background:${l.color || "#FC8019"}"></i>${l.name || ""}`;
+        it.innerHTML = `<i style="background:${l.color || "#1B5E66"}"></i>${l.name || ""}`;
         lg.appendChild(it);
       });
       el.appendChild(lg);
