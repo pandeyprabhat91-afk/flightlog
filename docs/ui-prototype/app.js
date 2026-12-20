@@ -76,17 +76,17 @@
     for (let i = 0; i <= 3; i++) {
       const v = ymin + ((ymax - ymin) * i) / 3, y = Y(v);
       s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="#E7ECE9" stroke-width="1"/>`;
-      s += `<text x="${m.l - 5}" y="${y + 3}" text-anchor="end" fill="#7E8B94" font-size="8.5" font-family="IBM Plex Mono,monospace">${v.toFixed(Math.abs(ymax - ymin) > 50 ? 0 : 1)}</text>`;
+      s += `<text x="${m.l - 5}" y="${y + 3}" text-anchor="end" fill="#7E8B94" font-size="9.5" font-family="IBM Plex Mono,monospace">${v.toFixed(Math.abs(ymax - ymin) > 50 ? 0 : 1)}</text>`;
     }
     for (let i = 0; i <= 3; i++) {
       const t = xmin + ((xmax - xmin) * i) / 3, x = X(t);
-      s += `<text x="${x}" y="${H - 5}" text-anchor="${i === 0 ? "start" : i === 3 ? "end" : "middle"}" fill="#7E8B94" font-size="8.5" font-family="IBM Plex Mono,monospace">${fmtT(t)}</text>`;
+      s += `<text x="${x}" y="${H - 5}" text-anchor="${i === 0 ? "start" : i === 3 ? "end" : "middle"}" fill="#7E8B94" font-size="9.5" font-family="IBM Plex Mono,monospace">${fmtT(t)}</text>`;
     }
     (opt.thresholds || []).forEach((th) => {
       if (th.y < ymin || th.y > ymax) return;
       const y = Y(th.y);
       s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="${th.color || C.amber}" stroke-width="1" stroke-dasharray="4 3"/>`;
-      s += `<text x="${W - m.r}" y="${y - 3}" text-anchor="end" fill="${th.color || C.amber}" font-size="8" font-family="IBM Plex Mono,monospace">${esc(th.label || "")}</text>`;
+      s += `<text x="${W - m.r}" y="${y - 3}" text-anchor="end" fill="${th.color || C.amber}" font-size="9" font-family="IBM Plex Mono,monospace">${esc(th.label || "")}</text>`;
     });
     ls.forEach((l) => {
       const d = l.ts.map((t, i) => (i ? "L" : "M") + X(t).toFixed(1) + " " + Y(l.vs[i]).toFixed(1)).join(" ");
@@ -161,7 +161,7 @@
       s += `<line x1="${X(a.x).toFixed(1)}" y1="${Y(a.y).toFixed(1)}" x2="${X(b.x).toFixed(1)}" y2="${Y(b.y).toFixed(1)}" stroke="${cols[bucket(b)]}" stroke-width="2.1" stroke-linecap="round"/>`;
     }
     mission.forEach((m) => {
-      s += `<g><rect x="${(X(m.x) - 5).toFixed(1)}" y="${(Y(m.y) - 5).toFixed(1)}" width="10" height="10" rx="2" fill="#fff" stroke="#2457C5" stroke-width="1.3"/><text x="${(X(m.x) + 7).toFixed(1)}" y="${(Y(m.y) + 3).toFixed(1)}" font-size="8.5" fill="#2457C5" font-family="IBM Plex Mono,monospace">${esc(m.num)}</text></g>`;
+      s += `<g><rect x="${(X(m.x) - 5).toFixed(1)}" y="${(Y(m.y) - 5).toFixed(1)}" width="10" height="10" rx="2" fill="#fff" stroke="#2457C5" stroke-width="1.3"/><text x="${(X(m.x) + 7).toFixed(1)}" y="${(Y(m.y) + 3).toFixed(1)}" font-size="9.5" fill="#2457C5" font-family="IBM Plex Mono,monospace">${esc(m.num)}</text></g>`;
     });
     s += `<circle cx="${X(0).toFixed(1)}" cy="${Y(0).toFixed(1)}" r="4" fill="#237A4B" stroke="#fff" stroke-width="1.5"/>`;
     if (opt.time != null) {
@@ -169,9 +169,9 @@
       pts.forEach((p) => { const d = Math.abs(p.t - opt.time); if (d < bd) { bd = d; best = p; } });
       s += `<circle cx="${X(best.x).toFixed(1)}" cy="${Y(best.y).toFixed(1)}" r="7" fill="none" stroke="#2457C5" stroke-width="1.5"/><circle cx="${X(best.x).toFixed(1)}" cy="${Y(best.y).toFixed(1)}" r="2.5" fill="#2457C5"/>`;
     }
-    s += `<text x="${W - pad - 6}" y="${pad + 14}" text-anchor="end" font-size="8.5" fill="#52616B" font-family="IBM Plex Mono,monospace">N</text>`;
+    s += `<text x="${W - pad - 6}" y="${pad + 14}" text-anchor="end" font-size="9.5" fill="#52616B" font-family="IBM Plex Mono,monospace">N</text>`;
     s += `<path d="M${W - pad - 20} ${pad + 22} v-12 m-4 5 4-5 4 5" fill="none" stroke="#52616B" stroke-width="1"/>`;
-    s += `<text x="${pad + 6}" y="${H - pad - 6}" font-size="8.5" fill="#52616B" font-family="IBM Plex Mono,monospace">${fmtInt(lt.omitted)} outlying fix(es) omitted from scale</text>`;
+    s += `<text x="${pad + 6}" y="${H - pad - 6}" font-size="9.5" fill="#52616B" font-family="IBM Plex Mono,monospace">${fmtInt(lt.omitted)} outlying fix(es) omitted from scale</text>`;
     s += "</svg>";
     return { svg: s, omitted: lt.omitted };
   }

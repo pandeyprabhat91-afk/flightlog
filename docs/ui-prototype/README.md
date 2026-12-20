@@ -24,4 +24,4 @@ Screenshots: `screenshots/overview-desktop.png`, `systems-desktop.png`, `timelin
 `overview-mobile.png`.
 
 Colours: ink `#10181F` rail, canvas `#F3F5F4`, surface `#FFFFFF`, accent cobalt `#2457C5`
-plus semantic pass / caution / fail / unknown. Fonts: bundled Fira Sans + IBM Plex Mono.
+plus semantic pass / caution / fail / unknown. Fonts: bundled Roboto variable (400/500/600) for UI and IBM Plex Mono for data.

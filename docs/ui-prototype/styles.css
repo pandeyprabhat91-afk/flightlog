@@ -1,6 +1,4 @@
-@font-face{font-family:"Fira Sans";src:url("../../src/flightlog/web/assets/fira-sans-regular.ttf") format("truetype");font-weight:400;font-display:swap}
-@font-face{font-family:"Fira Sans";src:url("../../src/flightlog/web/assets/fira-sans-semibold.ttf") format("truetype");font-weight:600;font-display:swap}
-@font-face{font-family:"Fira Sans";src:url("../../src/flightlog/web/assets/fira-sans-bold.ttf") format("truetype");font-weight:700;font-display:swap}
+@font-face{font-family:"Roboto";src:url("../../src/flightlog/web/assets/roboto-var.ttf") format("truetype");font-weight:100 900;font-stretch:75% 100%;font-display:swap}
 @font-face{font-family:"IBM Plex Mono";src:url("../../src/flightlog/web/assets/ibm-plex-mono-regular.ttf") format("truetype");font-weight:400;font-display:swap}
 :root{
   --canvas:#F3F5F4; --surface:#FFFFFF; --surface-2:#F7F9F8; --surface-3:#ECF0EE;
@@ -9,7 +7,7 @@
   --green:#237A4B; --green-soft:#E7F1EB; --amber:#94600F; --amber-soft:#F7EFDF;
   --red:#B23A32; --red-soft:#F8E9E7; --slate:#6F7C86; --slate-soft:#EEF1F3;
   --radius-card:10px; --radius-ctl:8px; --radius-chip:6px;
-  --sans:"Fira Sans",system-ui,-apple-system,sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  --sans:"Roboto",-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","Helvetica Neue",Arial,sans-serif; --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--canvas);color:var(--ink);font:13px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
@@ -253,4 +251,51 @@ textarea:focus{outline:none;border-color:var(--accent);background:#fff;box-shado
   #btn-compare{display:none}
   .flight-row{grid-template-columns:1fr}
   .tl-chart-row{grid-template-columns:1fr}
+}
+
+/* ---- Typography refinement: Roboto / larger UI scale ---- */
+html,body{font:14px/1.55 var(--sans);letter-spacing:.001em}
+.app{grid-template-columns:232px minmax(0,1fr)}
+.sidebar{padding:18px 12px 14px}
+.brand{padding:2px 8px 20px;gap:10px}.brand-mark{width:30px;height:30px;font-size:11px}.brand b{font-size:15px}.brand small{font-size:10px;letter-spacing:.04em}
+.nav{gap:3px}.nav button{font-size:13.5px;gap:10px;padding:9px 10px;border-radius:6px}.nav .ic{width:19px;height:19px}
+.side-foot{padding:14px 10px 0;gap:4px}.local{font-size:12px}.local span{font-size:10.5px}.mini-meta{font-size:10px;line-height:1.5}
+.topbar{height:62px;padding:0 24px;gap:14px}
+.search{max-width:400px}.search input{height:38px;font-size:13.5px;padding:0 40px 0 36px;border-radius:9px}.search-ic{left:12px;width:16px;height:16px}.search kbd{font-size:10px;right:10px;padding:2px 6px}
+.file-pill b{font-size:13px}.file-pill .bin{font-size:10px;padding:2px 6px}.file-pill > span:last-child{font-size:11px}
+.seg{height:36px;border-radius:9px}.seg button{padding:0 12px;font-size:12.5px}
+.btn{height:36px;padding:0 13px;font-size:13px;border-radius:8px}.btn .ic{width:15px;height:15px}
+.btn-ghost{height:28px;font-size:11.5px;padding:0 6px}
+main{padding:24px 26px 96px;max-width:1340px}
+.view-head h2{font-size:23px;letter-spacing:-.015em}.view-head p{font-size:13px;margin-top:3px}
+.card{padding:16px 18px;border-radius:10px}.card-h h3{font-size:14px}.card-h small{font-size:10.5px}
+.verdict{padding:18px 22px;gap:22px;margin-bottom:16px;border-radius:10px}.v-kicker{font-size:10.5px}.v-notes{font-size:10.5px;padding:2px 7px}
+.verdict h1{font-size:26px;line-height:1.22;letter-spacing:-.02em}.v-sum{font-size:13.5px;line-height:1.5;margin-top:6px;max-width:860px}
+.facts{padding-left:22px;gap:0}.fact{padding:0 18px}.fact b{font-size:18px}.fact span{font-size:10px;margin-top:3px}
+.overview-grid{gap:16px;margin-bottom:16px}
+.map-tools{gap:5px}.chip-btn{font-size:11px;padding:4px 9px;border-radius:6px}
+.scrub-axis{font-size:10px;margin-top:6px}.map-foot{font-size:10.5px;gap:14px;margin-top:11px}.map-note{font-size:10.5px}
+.card-h small{line-height:1.45}
+.finding-item{gap:11px;padding:12px 0}.fi-ic{width:24px;height:24px;font-size:11px;border-radius:6px}.fi-title{font-size:13.5px}.fi-tag{font-size:10px}.fi-sum{font-size:12.5px;line-height:1.5;margin:3px 0 7px}.pill{font-size:10px;padding:2px 6px}.fi-go{font-size:11px}.attn-count{font-size:11px}.attn-foot .link{font-size:11px}
+.sys-head{margin:22px 0 10px}.sys-head h3{font-size:11px;letter-spacing:.06em}.sys-head span{font-size:11px}
+.sys-grid{gap:10px}.sys-tile{padding:13px 14px;gap:7px;border-radius:9px}.st-ic{width:27px;height:27px}.st-ic .ic{width:15px;height:15px}.st-name{font-size:13.5px}.st-reason{font-size:12px;line-height:1.45;min-height:35px}.st-counts{font-size:10px}.status{font-size:10px;padding:2px 7px;border-radius:5px}
+.flight-row{gap:10px}.flight{padding:13px 14px;border-radius:9px}.fl-no{width:24px;height:24px;font-size:11px}.fl-title{font-size:13.5px}.fl-facts div b{font-size:13.5px}.fl-facts div span{font-size:9.5px}
+.narrative{font-size:13px;margin-top:16px}.narrative summary{font-size:11px}
+.tabs{gap:6px;margin-bottom:14px}.tab{font-size:12.5px;padding:6px 12px;border-radius:7px}
+.sys-layout{gap:16px}.sys-title-row{}
+.metric{padding:11px 16px}.metric b{font-size:16px}.metric span{font-size:9.5px;margin-top:2px}
+.chart-box h4{font-size:12px}.chart-box small{font-size:10px}
+.check-row{padding:12px 0}.cr-title{font-size:13px}.cr-id{font-size:10px}.cr-sum{font-size:12.5px;line-height:1.5}.cr-ev{font-size:12px;line-height:1.55}.evi summary{font-size:10.5px;padding-top:3px}
+.timeline-controls{gap:12px}.tl-time{font-size:13.5px;min-width:92px}.play-btn{width:36px;height:36px}
+.moment-grid b{font-size:14px}.moment-grid span{font-size:9.5px}.ev-list{max-height:320px}.ev-item{font-size:12px;grid-template-columns:46px 20px 1fr;padding:7px 0}.ev-t{font-size:10.5px}
+.stream{padding:10px 11px}.stream small{font-size:9.5px}.stream b{font-size:13.5px}
+.export-card{padding:15px;gap:7px}.export-card h4{font-size:13.5px}.export-card p{font-size:12.5px;line-height:1.5}.export-card .chips span{font-size:9.5px;padding:2px 5px}
+textarea{font-size:13.5px;min-height:86px;padding:10px}
+.drawer{width:min(440px,100%);padding:20px}.drawer h3{font-size:17px}.drawer .d-sum{font-size:13px}.drawer .d-ev{font-size:12.5px}.drawer .d-meta{font-size:11px}
+.drawer-wrap .btn{height:34px;font-size:12.5px}
+.mnav{height:62px}.mnav button{font-size:10px}.mnav .ic{width:22px;height:22px}
+@media(max-width:1080px){
+  .app{grid-template-columns:1fr}.topbar{height:58px;padding:0 14px}.search input{height:36px;font-size:13px}.btn{height:34px;font-size:12.5px}
+  main{padding:16px 14px 96px}.view-head h2{font-size:21px}.view-head p{font-size:12.5px}.verdict h1{font-size:22px}.verdict{padding:16px}.v-sum{font-size:13px}
+  .facts{gap:10px 0}.fact{padding:0 12px}.fact b{font-size:17px}.sys-tile{padding:12px}.st-reason{font-size:12px}.st-name{font-size:13px}
 }
